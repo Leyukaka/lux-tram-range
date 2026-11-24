@@ -1,21 +1,21 @@
 {
   "city": "Luxembourg",
-  "builtAt": "2026-11-10T21:46:11+00:00",
-  "referenceDate": "2026-11-10",
+  "builtAt": "2026-11-24T23:20:05+00:00",
+  "referenceDate": "2026-11-26",
   "serviceWindow": "7h-20h",
   "gtfs": {
     "network": "Mobilitéit (AVL, CFL, Luxtram, RGTR, TICE)",
     "dataset": "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
-    "source": "https://download.data.public.lu/resources/horaires-et-arrets-des-transport-publics-gtfs/20261105-053451/gtfs-20261104-20261212.zip",
+    "source": "https://download.data.public.lu/resources/horaires-et-arrets-des-transport-publics-gtfs/20261120-065017/gtfs-20261119-20261212.zip",
     "how": "download",
-    "fetchedAt": "2026-11-10T17:45:33+00:00",
-    "bytes": 16418488,
-    "sha256": "3bfff87553d9811258d889dd339389491c70d91c8afd60a6188cc14b7a0fd4e6",
-    "resource": "gtfs-20261104-20261212.zip",
-    "lastModified": "2026-11-05T05:34:55.712000+00:00",
+    "fetchedAt": "2026-11-24T23:19:32+00:00",
+    "bytes": 16142942,
+    "sha256": "4a967734afba68920fb5eeccd60eec126043781ef8e04c9da55e036f09e92d09",
+    "resource": "gtfs-20261119-20261212.zip",
+    "lastModified": "2026-11-20T06:50:25.474000+00:00",
     "feedInfo": null,
     "servicePeriod": [
-      "2026-11-04",
+      "2026-11-19",
       "2026-12-12"
     ]
   },
@@ -62,7 +62,7 @@
   "excludedRoutes": [],
   "network": {
     "lines": {
-      "bus": 679,
+      "bus": 680,
       "tram": 1,
       "train": 20,
       "funicular": 1
@@ -166,23 +166,23 @@
         "mode": "train",
         "color": "#37474F",
         "stations": 6,
-        "headway": 57.9
+        "headway": 58.8
       },
       {
         "name": "RE",
         "longName": "RE Mersch - Pétange",
         "mode": "train",
         "color": "#37474F",
-        "stations": 34,
-        "headway": 31.5
+        "stations": 38,
+        "headway": 30.6
       },
       {
         "name": "RE",
         "longName": "RE Luxembourg - Rodange",
         "mode": "train",
         "color": "#37474F",
-        "stations": 30,
-        "headway": 22.7
+        "stations": 20,
+        "headway": 23.2
       },
       {
         "name": "RE",
@@ -248,10 +248,10 @@
       }
     ],
     "railStations": 92,
-    "busLines": 679,
+    "busLines": 680,
     "center": "Gare Centrale",
     "within15": 16,
-    "within30": 49,
+    "within30": 48,
     "farthestStation": "Troisvierges-Frontière",
     "farthestMinutes": 81,
     "ogTrip": {
