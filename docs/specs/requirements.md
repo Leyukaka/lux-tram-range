@@ -124,14 +124,18 @@ position.
 départ.
 
 1. QUAND un départ est choisi, l'Application DOIT calculer dans le navigateur le temps vers chaque cellule
-   (Dijkstra sur le graphe précalculé) et colorer la carte avec la palette de l'original, du vert au rouge.
+   (Dijkstra sur le graphe précalculé) et colorer la carte avec une palette fixe en minutes : vert tout près,
+   rouge à 45 minutes, puis brique (60) et prune sombre (90). Une couleur DOIT vouloir dire la même durée à tous
+   les zooms ; la légende DOIT montrer les couleurs telles qu'elles apparaissent sur la carte (transparence
+   comprise), avec des graduations en minutes.
 2. L'Application DOIT tracer par défaut les isochrones à 15 et 30 minutes, et proposer aussi 45 et
    60 minutes.
-3. L'Application DOIT permettre de régler l'échelle des couleurs entre 20 et 150 minutes, par pas de 5.
-4. Tant que l'utilisateur n'a touché ni à l'échelle ni aux isochrones (et qu'aucun `max` ou `iso` n'est dans
-   l'URL), l'Application DOIT adapter l'échelle au zoom : 45 minutes quand environ 12 km sont visibles,
-   jusqu'à 90 minutes quand le pays entier l'est, par pas de 5. Les isochrones suivent : 15 et 30 minutes
-   tant que l'échelle est sous 60 minutes, 30 et 60 au-delà.
+3. L'Application DOIT permettre de régler jusqu'où la carte est colorée (« afficher jusqu'à »), entre 20 et
+   120 minutes par pas de 5, 90 par défaut ; au-delà, la couleur s'efface. Le paramètre `max` de l'URL garde ce
+   réglage quand il diffère du défaut.
+4. Tant que l'utilisateur n'a pas touché aux isochrones (et qu'aucun `iso` n'est dans l'URL), elles DOIVENT
+   suivre le zoom : 15 et 30 minutes sur la ville, 30 et 60 au-delà d'environ 40 km visibles, retour sous
+   30 km (marge pour ne pas basculer sans cesse).
 5. L'Application DOIT afficher le réseau ferré avec la couleur de chaque ligne, ainsi que les arrêts.
    Elle DOIT aussi afficher les noms des arrêts au-delà d'un certain niveau de zoom.
 6. Le calcul complet pour un départ DOIT prendre moins de 300 ms sur la Carte, sur un ordinateur portable
@@ -277,15 +281,17 @@ la Ville, pour comprendre pourquoi un quartier proche à vol d'oiseau est loin e
    les lignes de bus de la Ville de Luxembourg (agence « Ville de Luxembourg » du GTFS, tracées depuis
    `shapes.txt`), avec une palette propre au site. Le build DOIT échouer s'il ne trouve aucune ligne de la Ville.
    Les lignes de nuit (CN) PEUVENT être affichées en option, signalées comme non comptées dans les temps.
-5. Départ et arrivée (clic, glisser-déposer), itinéraire, bus, échelle et isochrones (mêmes options et même
-   échelle automatique que R6), partage et paramètres d'URL (R9) DOIVENT suivre la 2D ; les liens entre la 2D et
-   la 3D DOIVENT garder l'état. Les noms d'arrêts selon le zoom (R6.5) ne sont pas repris pendant l'essai.
+5. Départ et arrivée (clic, glisser-déposer des deux points), itinéraire, bus, palette, « afficher jusqu'à » et
+   isochrones (mêmes options et mêmes isochrones selon le zoom que R6), partage et paramètres d'URL (R9) DOIVENT
+   suivre la 2D ; les liens entre la 2D et la 3D DOIVENT garder l'état. La 3D DOIT nommer les communes de loin,
+   les arrêts ferrés de près et la durée des isochrones, sans chevauchement.
 6. Poids : relief et lignes sous 2 Mo compressés, page 3D complète (three.js, données du réseau, relief, lignes)
    sous 5 Mo compressés. three.js DOIT être servi par le site, en version épinglée, sans CDN. Les fichiers de
    relief et de lignes DOIVENT être chargés avec une empreinte `?v=` (cache immuable de `/data/*`).
 7. Performance : au moins 30 images par seconde en orbite sur un téléphone de milieu de gamme et 60 sur un
    ordinateur à GPU intégré ; au plus 400 000 triangles à l'écran ; première image en moins de 3 s sur une
-   connexion rapide.
+   connexion rapide. Sans geste depuis 20 s ou carte hors de l'écran, la page NE DOIT PAS redessiner en continu ;
+   les véhicules sont coupés par défaut sur mobile.
 8. La page DOIT proposer une ambiance jour (par défaut) et une ambiance nuit, choisie par un paramètre d'URL (pas
    de stockage local), et respecter `prefers-reduced-motion`. Les véhicules animés DOIVENT être signalés comme
    illustratifs (fréquences réelles, positions inventées).

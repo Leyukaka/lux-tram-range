@@ -70,8 +70,8 @@
     "river",
     "stream"
   ],
-  "defaultMax": 45,
-  "scaleMax": 150,
+  "defaultMax": 90,
+  "scaleMax": 120,
   "ringSimplifyMeters": 60,
   "viewBbox": [
     49.565,

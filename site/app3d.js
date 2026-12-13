@@ -18,11 +18,13 @@ const CITY = JSON.parse(document.getElementById("city-config").textContent);
 const dataUrl = (name, version) => new URL(`./data/${name}.json?v=${version}`, import.meta.url);
 const GEOCODER_URL = "https://map.geoportail.lu/fulltextsearch";
 
-const DEFAULT_MAX = CITY.defaultMax ?? 45;
-const SCALE_MAX = CITY.scaleMax ?? 90;
+// Couleurs fixes en minutes (map-core.mjs) ; le curseur règle seulement jusqu'où la carte est colorée.
+const DEFAULT_MAX = CITY.defaultMax ?? 90;
+const SCALE_MAX = CITY.scaleMax ?? 120;
 const ISOCHRONE_OPTIONS = [15, 30, 45, 60];
 const REACH_MINUTES = 30;
 const HEAT_ALPHA = { day: 0.78, night: 0.88 };
+const LAND_RGB = { day: [228, 226, 220], night: [16, 21, 31] }; // COLORS.*.land, pour la légende
 const BASE_HEIGHT = 100; // mètres : le relief est exagéré au-dessus de ce niveau
 const NODATA_HEIGHT = 60; // hors du pays : le socle descend sous le relief
 const BRIDGE_REACH = 300; // mètres de part et d'autre : une ligne garde la hauteur des rives pour franchir une vallée
@@ -30,12 +32,15 @@ const LINE_LIFT = 8;
 const CLICK_SLOP = { mouse: 5, touch: 12 };
 const MOBILE = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
 const MAX_VEHICLES = MOBILE ? 120 : 300;
+const IDLE_MS = 20000; // véhicules figés après 20 s sans geste : pas de rendu permanent pour rien
+const MAX_LANDMARKS = MOBILE ? 10 : 16;
 
 const COLORS = {
   day: { background: "#f1efe9", land: "#e4e2dc", water: "#bcd7e8", waterMask: "rgba(188, 215, 232, 0.5)", park: "rgba(120, 180, 90, 0.18)", outline: "rgba(255, 255, 255, 0.9)", contour: "#111111", halo: "#ffffff", from: "#3aa70b", to: "#111111", route: "#111111" },
   night: { background: "#070a10", land: "#10151f", water: "#0a1626", waterMask: "rgba(10, 22, 38, 0.5)", park: "rgba(80, 140, 90, 0.12)", outline: "rgba(150, 170, 200, 0.35)", contour: "#e8e8e8", halo: "#070a10", from: "#59e21c", to: "#ffffff", route: "#ffffff" },
 };
-// Bus de la Ville : 12 teintes par numéro de ligne, voisines éloignées ; le liseré porte le contraste.
+// Bus de la Ville : 12 teintes par numéro de ligne, voisines éloignées (des lignes distantes de 12 partagent une teinte :
+// cliquer une pastille isole sa ligne).
 const BUS_COLORS = ["#1565C0", "#EF6C00", "#00838F", "#C62828", "#2E7D32", "#AD1457", "#283593", "#F9A825", "#00897B", "#6D4C41", "#D81B60", "#558B2F"];
 
 const $ = (id) => document.getElementById(id);
@@ -53,12 +58,16 @@ const app = {
   showNightLines: false,
   showBusLines: true,
   relief: "auto", // exagération du relief : "auto" (selon la distance) ou un facteur fixe
-  showVehicles: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  // Coupés par défaut sur mobile (batterie) et si l'utilisateur demande moins d'animations.
+  showVehicles: !MOBILE && !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  isolated: null, // ligne de la Ville isolée par sa pastille (affichage seul)
   night: false,
   heatFrom: "from", // la carte des temps part du départ ou de l'arrivée, comme en 2D (carte=arrivee)
   maxMinutes: DEFAULT_MAX,
-  autoScale: true,
+  autoIsochrones: true, // 15/30 sur la ville, 30/60 sur le pays, tant que l'utilisateur ne les choisit pas
   isochrones: [15, 30],
+  heatKey: null,
+  itinerary: null,
   solution: null,
   grid: null,
 };
@@ -233,8 +242,8 @@ const TERRAIN_FRAGMENT = `
   uniform float beyondFade;
   uniform float heatAlpha;
   uniform float heatOn;
-  uniform vec3 stops[5];
-  uniform float stopAt[5];
+  uniform vec3 stops[7];
+  uniform float stopAt[7];
   uniform vec4 isochrones;
   uniform vec3 contourColor;
   uniform vec3 haloColor;
@@ -244,12 +253,12 @@ const TERRAIN_FRAGMENT = `
   varying vec2 vUv;
   varying float vDepth;
 
-  vec3 palette(float t) {
-    t = clamp(t, 0.0, 1.0);
-    for (int i = 1; i < 5; i++) {
-      if (t <= stopAt[i]) return mix(stops[i - 1], stops[i], (t - stopAt[i - 1]) / (stopAt[i] - stopAt[i - 1]));
+  vec3 palette(float minutes) {
+    minutes = max(minutes, 0.0);
+    for (int i = 1; i < 7; i++) {
+      if (minutes <= stopAt[i]) return mix(stops[i - 1], stops[i], (minutes - stopAt[i - 1]) / (stopAt[i] - stopAt[i - 1]));
     }
-    return stops[4];
+    return stops[6];
   }
 
   void main() {
@@ -265,14 +274,20 @@ const TERRAIN_FRAGMENT = `
     float hu = texture2D(heightMap, h + vec2(0.0, texel.y)).r;
     vec3 normal = normalize(vec3((hl - hr) * exaggeration / (2.0 * heightCell.x), 1.0, (hu - hd) * exaggeration / (2.0 * heightCell.y)));
     float light = clamp(dot(normal, sunDirection), 0.0, 1.0);
+    // Ombrage relatif au sol plat (1 à plat) : fort sur le fond nu, adouci sous la carte des temps pour que les
+    // couleurs gardent leur sens (environ 15 %).
+    float relief = min(mix(shade.x, shade.y, light) / mix(shade.x, shade.y, sunDirection.y), 1.12);
 
     vec4 heat = texture2D(heatMap, (vLocal - heatRect.xy) / (heatRect.zw - heatRect.xy));
+    float painted = 0.0;
     if (heatOn > 0.5 && land > 0.5 && heat.g >= 0.25) {
-      float t = heat.r / heat.g / maxMinutes;
-      float alpha = t <= 1.0 ? 1.0 : clamp(1.0 - (t - 1.0) / beyondFade, 0.0, 1.0);
-      color = mix(color, palette(t), heatAlpha * alpha);
+      float minutes = heat.r / heat.g;
+      float beyond = minutes / maxMinutes - 1.0;
+      float alpha = beyond <= 0.0 ? 1.0 : clamp(1.0 - beyond / beyondFade, 0.0, 1.0);
+      painted = heatAlpha * alpha;
+      color = mix(color, palette(minutes), painted);
     }
-    color *= mix(shade.x, shade.y, light);
+    color *= mix(relief, 1.0 + (relief - 1.0) * 0.45, painted);
 
     if (land > 0.5 && heat.g > 0.99) {
       float s = heat.b;
@@ -303,7 +318,8 @@ function heightTexture(grid) {
   return texture;
 }
 
-const rgb = (hex) => new THREE.Color(hex).toArray().map((v) => v); // valeurs sRGB brutes : le shader écrit tel quel
+// Valeurs sRGB brutes, sans passer par THREE.Color (qui les linéarise) : le shader écrit tel quel, comme le fond de scène.
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const heatTexture = { texture: null };
 
 function sharedUniforms() {
@@ -493,9 +509,20 @@ function disposeGroup(group) {
   for (const geometry of geometries) geometry.dispose();
 }
 
-function addLine(group, positions, color, width, { halo = true, glow = false, order = 0, opacity = 1 } = {}) {
+function addLine(group, positions, color, width, { halo = true, glow = false, order = 0, opacity = 1, dashed = false } = {}) {
   const geometry = new LineGeometry();
   geometry.setPositions(positions);
+  if (dashed) {
+    // Marche en pointillé (tirets en mètres) ; le liseré reste plein dessous.
+    const under = new Line2(geometry, lineMaterial(palette().halo, width + 2, { depthWrite: false }));
+    under.renderOrder = order;
+    group.add(under);
+    const line = new Line2(geometry, lineMaterial(color, width, { dashed: true, dashSize: 18, gapSize: 22 }));
+    line.computeLineDistances();
+    line.renderOrder = order + 1;
+    group.add(line);
+    return;
+  }
   const colors = palette();
   if (glow) {
     // Lueur de nuit : un trait large et transparent sous la ligne, sans mélange additif (qui sature en blanc).
@@ -547,6 +574,8 @@ function prepareLines() {
     }
     shapes.push({ kind, name: info.name, routeId: route.id, color: info.color, ...toPositions(route.points) });
   }
+  const [vl, vb, vr, vt] = app.data.meta.viewBounds;
+  const centre = [(vl + vr) / 2, (vb + vt) / 2];
   for (const line of app.lines.lines) {
     const number = parseInt(line.name.replace(/\D/g, ""), 10) || 0;
     const color = BUS_COLORS[number % BUS_COLORS.length];
@@ -560,7 +589,9 @@ function prepareLines() {
         y += flat[i + 1];
         points.push([x, y]);
       }
-      shapes.push({ kind: line.night ? "night" : "bus", name: line.name, color, headway: line.headways?.[direction] ?? null, ...toPositions(points) });
+      const shape = { kind: line.night ? "night" : "bus", name: line.name, color, headway: line.headways?.[direction] ?? null, ...toPositions(points) };
+      shape.centreDistance = shape.dense.reduce((sum, point) => sum + hypot(point, centre), 0) / shape.dense.length;
+      shapes.push(shape);
     });
   }
   // Intervalle des lignes ferrées : deux fois l'attente moyenne au départ (horaire réel du graphe).
@@ -584,14 +615,19 @@ function drawLines() {
   lineGroup = new THREE.Group();
   const night = app.night;
   for (const shape of app.shapes) {
-    if (shape.kind === "night" && !app.showNightLines) continue;
-    if ((shape.kind === "bus" || shape.kind === "night") && (!app.includeBus || !app.showBusLines)) continue;
+    const bus = shape.kind === "bus" || shape.kind === "night";
+    const chosen = app.isolated && bus && shape.name === app.isolated;
+    if (!chosen) {
+      if (shape.kind === "night" && !app.showNightLines) continue;
+      if (bus && (!app.includeBus || !app.showBusLines || app.isolated)) continue;
+    }
     const base = shape.kind === "train" && night ? "#B0BEC5" : shape.color;
     const color = night ? lighten(base, 0.35) : base;
-    const bus = shape.kind === "bus" || shape.kind === "night";
-    const width = { tram: 3.5, train: 2.5, bus: 1.4, night: 1.2 }[shape.kind];
-    const order = { bus: 2, night: 2, train: 6, tram: 8 }[shape.kind];
-    addLine(lineGroup, shape.positions, color, width, { glow: night && !bus, halo: !bus, order, opacity: bus ? 0.7 : 1 });
+    const width = chosen ? 4 : { tram: 3.5, train: 2.5, bus: 1.4, night: 1.2 }[shape.kind];
+    const order = chosen ? 12 : { bus: 2, night: 2, train: 6, tram: 8 }[shape.kind];
+    // Ligne isolée : elle seule parmi les bus, tram et trains atténués.
+    const opacity = chosen ? 1 : app.isolated ? 0.3 : bus ? 0.7 : 1;
+    addLine(lineGroup, shape.positions, color, width, { glow: night && !bus && !app.isolated, halo: chosen || (!bus && !app.isolated), order, opacity });
   }
   relief.add(lineGroup);
   buildVehicles();
@@ -612,7 +648,9 @@ function buildVehicles() {
   if (!app.showVehicles) return updateLoop();
   const runs = [];
   for (const shape of app.shapes) {
-    if (!shape.headway || shape.kind === "night" || (shape.kind === "bus" && !app.includeBus)) continue;
+    if (!shape.headway || shape.kind === "night") continue;
+    // Les véhicules suivent les lignes affichées : bus masqués ou ligne isolée, les autres bus disparaissent.
+    if (shape.kind === "bus" && (!app.includeBus || (app.isolated ? shape.name !== app.isolated : !app.showBusLines))) continue;
     const along = [0];
     for (let i = 1; i < shape.dense.length; i += 1) along.push(along[i - 1] + hypot(shape.dense[i - 1], shape.dense[i]));
     const length = along.at(-1);
@@ -620,8 +658,8 @@ function buildVehicles() {
     const count = Math.ceil(length / speed / shape.headway);
     for (let k = 0; k < count; k += 1) runs.push({ shape, along, length, speed, offset: k * shape.headway * speed });
   }
-  // Plafond : on garde d'abord tram et trains, puis les bus les plus proches du centre de la ville.
-  runs.sort((a, b) => (a.shape.kind === "bus") - (b.shape.kind === "bus"));
+  // Plafond : on garde d'abord tram et trains, puis les bus des lignes les plus proches du centre de la ville.
+  runs.sort((a, b) => (a.shape.kind === "bus") - (b.shape.kind === "bus") || (a.shape.centreDistance ?? 0) - (b.shape.centreDistance ?? 0));
   const kept = runs.slice(0, MAX_VEHICLES);
   const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: "#ffffff" }), kept.length);
   kept.forEach((run, i) => mesh.setColorAt(i, new THREE.Color(app.night ? "#fff3d6" : run.shape.color)));
@@ -664,19 +702,39 @@ function drawRoute() {
   relief.remove(routeGroup);
   disposeGroup(routeGroup);
   routeGroup = new THREE.Group();
-  if (app.to && app.solution) {
-    const itinerary = core.buildItinerary(app.model, app.data, app.solution, app.to.point, t);
-    const points = [app.from.point, ...itinerary.chain.map((state) => app.data.stations[app.model.graph.station[state]].point), app.to.point];
-    const dense = densify(points, 60);
-    const heights = lineHeights(dense);
-    const positions = [];
-    dense.forEach(([x, y], i) => {
-      const p = toScene(x, y, heights[i] + 14);
-      positions.push(p.x, p.y, p.z);
-    });
-    addLine(routeGroup, positions, palette().route, 4, { halo: true, order: 20 });
+  if (app.to && app.itinerary) {
+    for (const leg of routeLegs(app.itinerary)) {
+      const dense = densify(leg.points, 40);
+      const heights = lineHeights(dense);
+      const positions = [];
+      dense.forEach(([x, y], i) => {
+        const p = toScene(x, y, heights[i] + 14);
+        positions.push(p.x, p.y, p.z);
+      });
+      if (leg.walk) addLine(routeGroup, positions, palette().route, 2.5, { halo: true, order: 20, dashed: true });
+      else addLine(routeGroup, positions, app.data.routeInfo[leg.route]?.color ?? palette().route, 5, { halo: true, order: 22 });
+    }
   }
   relief.add(routeGroup);
+}
+
+/** Tronçons de l'itinéraire : trajets d'arrêt en arrêt (une ligne par tronçon), marche entre les deux. */
+function routeLegs(itinerary) {
+  const { graph } = app.model;
+  const chain = itinerary.chain;
+  const at = (state) => app.data.stations[graph.station[state]].point;
+  if (!chain.length) return [{ walk: true, points: [app.from.point, app.to.point] }];
+  const legs = [{ walk: true, points: [app.from.point, at(chain[0])] }];
+  for (let i = 1; i < chain.length; i += 1) {
+    const [a, b] = [chain[i - 1], chain[i]];
+    if (graph.station[a] === graph.station[b]) continue;
+    const ride = graph.route[a] === graph.route[b];
+    const last = legs.at(-1);
+    if (ride && !last.walk && last.route === graph.route[a]) last.points.push(at(b));
+    else legs.push(ride ? { route: graph.route[a], points: [at(a), at(b)] } : { walk: true, points: [at(a), at(b)] });
+  }
+  legs.push({ walk: true, points: [at(chain.at(-1)), app.to.point] });
+  return legs;
 }
 
 const labels = {};
@@ -724,13 +782,18 @@ function heatSource() {
 function recompute({ fast = false } = {}) {
   if (!app.from) return;
   app.solution = app.model.solveFrom(app.from.point, { includeBus: app.includeBus });
+  // Carte partant de l'arrivée : tant que l'arrivée et le réseau ne changent pas (glisser du départ), la grille reste.
   const source = heatSource();
-  app.heatSolution = source === app.from ? app.solution : app.model.solveFrom(source.point, { includeBus: app.includeBus });
-  app.grid = core.computeGrid(app.model, app.data, app.heatSolution);
-  paintSurfaces({ fast });
-  if (!fast) {
-    drawRoute();
+  const key = source === app.from ? null : `${source.point}|${app.includeBus}`;
+  if (!key || key !== app.heatKey || !app.grid) {
+    app.heatSolution = key ? app.model.solveFrom(source.point, { includeBus: app.includeBus }) : app.solution;
+    app.grid = core.computeGrid(app.model, app.data, app.heatSolution);
+    paintSurfaces();
+  }
+  app.heatKey = key;
+  if (!fast || app.to) {
     updatePanel();
+    drawRoute();
   }
   requestRender();
 }
@@ -743,15 +806,15 @@ function setFrom(point, labelText = null, { fast = false } = {}) {
   return true;
 }
 
-function setTo(point, labelText = null, { quiet = false } = {}) {
+function setTo(point, labelText = null, { quiet = false, fast = false } = {}) {
   if (!core.isOnLand(app.data, point)) return false;
   app.to = { point, label: labelText ?? describePlace(point) };
-  if (app.heatFrom === "to") recompute();
+  if (app.heatFrom === "to") recompute({ fast });
   else {
-    drawRoute();
     updatePanel();
+    drawRoute();
   }
-  if (!quiet) syncUrl();
+  if (!quiet && !fast) syncUrl();
   requestRender();
   return true;
 }
@@ -771,10 +834,12 @@ function updatePanel() {
   $("tripFrom").textContent = app.from?.label ?? t("empty");
   const result = $("tripResult");
   if (!app.to || !app.solution) {
+    app.itinerary = null;
     result.hidden = true;
     $("tripHint").hidden = false;
   } else {
     const itinerary = core.buildItinerary(app.model, app.data, app.solution, app.to.point, t);
+    app.itinerary = itinerary;
     app.toMinutes = itinerary.minutes;
     result.hidden = false;
     $("tripHint").hidden = true;
@@ -818,10 +883,15 @@ function updatePanel() {
 }
 
 function updateLegend() {
-  const stops = core.PALETTE.map(([stop, [r, g, b]]) => `rgb(${r}, ${g}, ${b}) ${Math.round(stop * 100)}%`);
-  $("legendBar").style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
-  $("legendMid").textContent = t("minutes", {n: Math.round(app.maxMinutes / 2)});
-  $("legendMax").textContent = t("minutes", {n: app.maxMinutes});
+  const ambiance = app.night ? "night" : "day";
+  const { gradient, ticks } = core.legend(app.maxMinutes, LAND_RGB[ambiance], HEAT_ALPHA[ambiance]);
+  $("legendBar").style.background = gradient;
+  $("legendTicks").replaceChildren(...ticks.map(({ minutes, at }, i) => {
+    const tick = document.createElement("span");
+    tick.textContent = i === ticks.length - 1 ? t("minutes", {n: minutes}) : String(minutes);
+    tick.style.left = `${at * 100}%`;
+    return tick;
+  }));
   $("maxValue").textContent = t("minutes", {n: app.maxMinutes});
 }
 
@@ -843,10 +913,8 @@ function syncUrl() {
   if (app.to) params.set("to", formatPair(app.to.point));
   if (app.to && app.heatFrom === "to") params.set("carte", "arrivee");
   if (!app.includeBus) params.set("bus", "0");
-  if (!app.autoScale) {
-    params.set("max", String(app.maxMinutes));
-    params.set("iso", [...app.isochrones].sort((a, b) => a - b).join(",") || "0");
-  }
+  if (app.maxMinutes !== DEFAULT_MAX) params.set("max", String(app.maxMinutes));
+  if (!app.autoIsochrones) params.set("iso", [...app.isochrones].sort((a, b) => a - b).join(",") || "0");
   if (app.night) params.set("ambiance", "nuit");
   if (app.showNightLines) params.set("cn", "1");
   const query = params.toString().replaceAll("%2C", ",");
@@ -863,7 +931,7 @@ function restoreFromUrl() {
   $("nightLinesToggle").checked = app.showNightLines;
   $("vehiclesToggle").checked = app.showVehicles;
   const max = Number(params.get("max"));
-  if (params.has("max") || params.has("iso")) app.autoScale = false;
+  if (params.has("iso")) app.autoIsochrones = false;
   if (max >= 20 && max <= SCALE_MAX && max % 5 === 0) app.maxMinutes = max;
   $("maxRange").max = String(SCALE_MAX);
   $("maxRange").value = String(app.maxMinutes);
@@ -896,6 +964,7 @@ function setAmbiance(night, { quiet = false } = {}) {
   for (const surface of surfaces) paintBase(surface);
   if (app.shapes) drawLines();
   updateUniforms();
+  updateLegend();
   drawRoute();
   if (!quiet) syncUrl();
 }
@@ -917,6 +986,16 @@ function followCamera() {
   const exaggeration = app.relief === "auto" ? 1.5 + smoothstep(3000, 12000, distance) : Number(app.relief);
   uniforms.exaggeration.value = exaggeration;
   relief.scale.y = exaggeration;
+  // La cible reste au-dessus de la carte : on ne peut pas la perdre hors de l'écran.
+  const [bl, bb, br, bt] = app.data.meta.bounds;
+  const tx = core.clamp(controls.target.x, bl - origin[0], br - origin[0]) - controls.target.x;
+  const tz = core.clamp(controls.target.z, -(bt - origin[1]), -(bb - origin[1])) - controls.target.z;
+  if (tx || tz) {
+    controls.target.x += tx;
+    controls.target.z += tz;
+    camera.position.x += tx;
+    camera.position.z += tz;
+  }
   const ground = (groundHeight(controls.target.x + origin[0], -controls.target.z + origin[1]) - BASE_HEIGHT) * exaggeration;
   const lift = ground - controls.target.y;
   if (Math.abs(lift) > 1) {
@@ -930,17 +1009,12 @@ function followCamera() {
   scene.fog.near = top ? 1e9 : distance * 2.5;
   scene.fog.far = top ? 2e9 : distance * 6;
   uniforms.fog.value.set(scene.fog.near, scene.fog.far);
-  if (app.autoScale && app.grid) {
+  if (app.autoIsochrones && app.grid) {
     const visibleKm = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect) / 1000;
-    const k = core.clamp((visibleKm - 12) / (70 - 12), 0, 1);
-    const max = Math.round((45 + k * 45) / 5) * 5;
-    const isochrones = max < 60 ? [15, 30] : [30, 60];
-    if (max !== app.maxMinutes || isochrones.join() !== app.isochrones.join()) {
-      app.maxMinutes = max;
+    const isochrones = core.zoomIsochrones(visibleKm, app.isochrones);
+    if (isochrones.join() !== app.isochrones.join()) {
       app.isochrones = isochrones;
-      $("maxRange").value = String(max);
       for (const input of $("isoToggles").querySelectorAll("input")) input.checked = isochrones.includes(Number(input.value));
-      updateLegend();
       updateUniforms();
     }
   }
@@ -948,6 +1022,8 @@ function followCamera() {
 
 let frameRequested = false;
 let looping = false;
+let lastActive = performance.now();
+let onScreen = true;
 function renderFrame(now = performance.now()) {
   frameRequested = false;
   controls.update();
@@ -955,6 +1031,13 @@ function renderFrame(now = performance.now()) {
   if (vehicles) moveVehicles(now);
   renderer.render(scene, camera);
   placeLabels();
+  placeLandmarks();
+}
+
+/** Un geste réveille l'animation des véhicules (figée après IDLE_MS sans geste). */
+function wake() {
+  lastActive = performance.now();
+  if (!looping && renderer) updateLoop();
 }
 
 function requestRender() {
@@ -964,14 +1047,17 @@ function requestRender() {
 }
 
 function updateLoop() {
-  const wanted = Boolean(vehicles && renderer) && !document.hidden;
+  const wanted = Boolean(vehicles && renderer) && !document.hidden && onScreen && performance.now() - lastActive < IDLE_MS;
   if (wanted === looping) return;
   looping = wanted;
   let last = 0;
   renderer.setAnimationLoop(wanted ? (now) => {
-    if (now - last < 1000 / 30) return; // véhicules : 30 images par seconde suffisent
+    // Pendant un geste, chaque image ; sinon 30 images par seconde suffisent aux véhicules.
+    const active = performance.now() - lastActive < 400;
+    if (!active && now - last < 1000 / 30) return;
     last = now;
     renderFrame(now);
+    if (performance.now() - lastActive >= IDLE_MS) updateLoop();
   } : null);
   if (!wanted) requestRender();
 }
@@ -1006,7 +1092,8 @@ function groundAt(clientX, clientY) {
   };
   const step = Math.max(15, viewDistance() / 400);
   let previous = 0;
-  for (let s = step; s < 400000; s += step) {
+  const reach = Math.min(400000, viewDistance() * 12);
+  for (let s = step; s < reach; s += step) {
     if (above(s) < 0) {
       let lo = previous;
       let hi = s;
@@ -1024,14 +1111,32 @@ function groundAt(clientX, clientY) {
 
 let press = null;
 let dragFrame = 0;
+
+/** Marqueur (départ ou arrivée) sous un point de l'écran. */
+function markerAt(at, kind) {
+  const radius = kind === "touch" ? 30 : 18;
+  for (const key of ["to", "from"]) {
+    const screen = app[key]?.screen;
+    if (screen && Math.hypot(at[0] - screen[0], at[1] - screen[1]) <= radius) return key;
+  }
+  return null;
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   if (!app.data) return;
+  wake();
+  hideHover();
+  if (press) {
+    // Deuxième doigt : pendant un glisser de marqueur il est ignoré ; sinon c'est un pincement, pas un clic.
+    if (!press.dragging) press.moved = true;
+    return;
+  }
   const rect = canvas.getBoundingClientRect();
   const at = [event.clientX - rect.left, event.clientY - rect.top];
   const kind = event.pointerType === "touch" ? "touch" : "mouse";
-  const onFrom = app.from?.screen && Math.hypot(at[0] - app.from.screen[0], at[1] - app.from.screen[1]) <= (kind === "touch" ? 30 : 18);
-  press = { at, kind, moved: false, dragging: onFrom, button: event.button, start: { ...app.from } };
-  if (onFrom) {
+  const marker = event.button === 0 ? markerAt(at, kind) : null;
+  press = { id: event.pointerId, at, kind, moved: false, dragging: marker, button: event.button, start: marker ? { ...app[marker] } : null };
+  if (marker) {
     controls.enabled = false;
     canvas.classList.add("dragging");
     canvas.setPointerCapture(event.pointerId);
@@ -1039,43 +1144,52 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 canvas.addEventListener("pointermove", (event) => {
+  if (event.buttons) wake();
   const rect = canvas.getBoundingClientRect();
   const at = [event.clientX - rect.left, event.clientY - rect.top];
   if (!press) {
-    const over = app.from?.screen && Math.hypot(at[0] - app.from.screen[0], at[1] - app.from.screen[1]) <= 18;
-    canvas.classList.toggle("over-marker", Boolean(over));
+    const marker = markerAt(at, "mouse");
+    canvas.classList.toggle("over-marker", Boolean(marker));
+    if (event.pointerType === "mouse" && !marker && !event.buttons) showHover(event.clientX, event.clientY, at);
+    else hideHover();
     return;
   }
+  if (event.pointerId !== press.id) return;
   if (Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) > CLICK_SLOP[press.kind]) press.moved = true;
   if (press.dragging && press.moved) {
     cancelAnimationFrame(dragFrame);
     const { clientX, clientY } = event;
+    const marker = press.dragging;
     dragFrame = requestAnimationFrame(() => {
       const point = groundAt(clientX, clientY);
-      if (point) setFrom(point, null, { fast: true });
+      if (!point) return;
+      if (marker === "from") setFrom(point, null, { fast: true });
+      else setTo(point, null, { fast: true });
     });
   }
 });
 
-/** Fin d'un glisser du départ : le point relâché devient le départ complet (panneau, itinéraire, URL) ;
- * hors du pays ou glisser annulé, le départ d'avant revient. */
+/** Fin d'un glisser de marqueur : le point relâché devient le départ (ou l'arrivée) complet (panneau, itinéraire,
+ * URL) ; hors du pays ou glisser annulé, le point d'avant revient. */
 function endDrag(event, cancelled) {
   controls.enabled = true;
   canvas.classList.remove("dragging");
   cancelAnimationFrame(dragFrame);
+  const set = press.dragging === "from" ? setFrom : setTo;
   const point = cancelled || !press.moved ? null : groundAt(event.clientX, event.clientY);
-  if (point && setFrom(point)) return;
+  if (point && set(point)) return;
   if (point) toast(t(`point_outside_${CITY.areaKey}`));
-  setFrom(press.start.point, press.start.label);
+  set(press.start.point, press.start.label);
 }
 
 canvas.addEventListener("pointercancel", (event) => {
-  if (press?.dragging) endDrag(event, true);
+  if (!press || event.pointerId !== press.id) return;
+  if (press.dragging) endDrag(event, true);
   press = null;
 });
 
 canvas.addEventListener("pointerup", (event) => {
-  if (!press) return;
+  if (!press || event.pointerId !== press.id) return;
   const { dragging, moved, button } = press;
   if (dragging) {
     endDrag(event, false);
@@ -1087,6 +1201,116 @@ canvas.addEventListener("pointerup", (event) => {
   const point = groundAt(event.clientX, event.clientY);
   if (!point || !setTo(point)) toast(t(`point_outside_${CITY.areaKey}`));
 });
+
+canvas.addEventListener("wheel", wake, { passive: true });
+canvas.addEventListener("pointerleave", hideHover);
+
+// Temps lu au survol (souris) : la durée vers le point visé, depuis le point d'où part la carte des temps.
+const hoverTip = $("hoverTime");
+let hoverFrame = 0;
+let hoverAt = null;
+function showHover(clientX, clientY, at) {
+  hoverAt = { clientX, clientY, at };
+  if (hoverFrame) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = 0;
+    if (!hoverAt || !app.heatSolution) return;
+    const point = groundAt(hoverAt.clientX, hoverAt.clientY);
+    if (!point || !core.isOnLand(app.data, point)) {
+      hoverTip.hidden = true;
+      return;
+    }
+    hoverTip.textContent = formatMinutes(app.model.travelTo(app.heatSolution, point).minutes);
+    hoverTip.style.left = `${hoverAt.at[0]}px`;
+    hoverTip.style.top = `${hoverAt.at[1]}px`;
+    hoverTip.hidden = false;
+  });
+}
+
+function hideHover() {
+  hoverAt = null;
+  hoverTip.hidden = true;
+}
+
+// --- Repères : communes de loin, gares et arrêts ferrés de près, étiquettes des isochrones -------------
+
+const landmarkPool = [];
+
+/** Position à l'écran d'un point du monde posé sur le relief, ou null hors de l'écran. */
+function screenOf(point, lift = 20) {
+  const v = toScene(point[0], point[1], groundHeight(point[0], point[1]) + lift);
+  v.y *= relief.scale.y;
+  v.project(camera);
+  if (v.z >= 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return null;
+  return [((v.x + 1) / 2) * canvas.clientWidth, ((1 - v.y) / 2) * canvas.clientHeight];
+}
+
+function placeLandmarks() {
+  if (!app.data) return;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const distance = viewDistance();
+  const boxes = [];
+  // Les étiquettes du départ et de l'arrivée sont posées au-dessus de leur point : on leur laisse la place.
+  for (const key of ["from", "to"]) {
+    const screen = app[key]?.screen;
+    if (screen) boxes.push([screen[0] - 70, screen[1] - 34, screen[0] + 70, screen[1] + 14]);
+  }
+  const placed = [];
+  const tryPlace = (kind, text, at, max = MAX_LANDMARKS) => {
+    if (!at || placed.length >= max) return false;
+    const half = text.length * (kind === "commune" ? 3.6 : 3.3) + 8;
+    const box = [at[0] - half, at[1] - 10, at[0] + half, at[1] + 10];
+    if (box[0] < 4 || box[2] > width - 4 || box[1] < 4 || box[3] > height - 4) return false;
+    if (boxes.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) return false;
+    boxes.push(box);
+    placed.push({ kind, text, at });
+    return true;
+  };
+  // Isochrones : sur le point le plus haut à l'écran de chaque courbe (le plus au nord en vue de dessus).
+  if (app.grid && uniforms.heatOn.value) {
+    for (const level of [...app.isochrones].sort((a, b) => a - b)) {
+      const segments = (app.grid.contours[level] ??= core.contourSegments(app.data.meta.bounds, app.grid, level));
+      const stride = Math.max(1, Math.floor(segments.length / 400));
+      const candidates = [];
+      for (let i = 0; i < segments.length; i += stride) {
+        const [a, b] = segments[i];
+        const world = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const at = screenOf(world, 10);
+        if (at && at[1] > 40 && at[0] > 50 && at[0] < width - 50) candidates.push({ world, at });
+      }
+      candidates.sort((p, q) => p.at[1] - q.at[1]);
+      for (const candidate of candidates.slice(0, 12)) {
+        if (core.isOnLand(app.data, candidate.world) && tryPlace("iso", t("minutes", {n: level}), candidate.at)) break;
+      }
+    }
+  }
+  // Gares et arrêts ferrés de près, les plus proches du centre de la vue d'abord.
+  if (distance < 20000) {
+    const target = [controls.target.x + origin[0], -controls.target.z + origin[1]];
+    app.railStations ??= app.data.stations.filter((station) => station.rail);
+    const near = app.railStations.map((station) => ({ station, d: hypot(station.point, target) })).sort((a, b) => a.d - b.d).slice(0, 40);
+    for (const { station } of near) tryPlace("station", station.name, screenOf(station.point, 12));
+  }
+  // Communes de loin.
+  if (distance > 9000) {
+    for (const commune of app.data.boroughs) tryPlace("commune", (commune.short ?? commune.name).toUpperCase(), screenOf(commune.label, 30));
+  }
+  placed.forEach(({ kind, text, at }, i) => {
+    let element = landmarkPool[i];
+    if (!element) {
+      element = document.createElement("div");
+      $("labels3d").append(element);
+      landmarkPool.push(element);
+    }
+    element.className = `landmark-3d ${kind}`;
+    if (element.textContent !== text) element.textContent = text;
+    element.style.left = `${at[0]}px`;
+    element.style.top = `${at[1]}px`;
+    element.hidden = false;
+  });
+  for (let i = placed.length; i < landmarkPool.length; i += 1) landmarkPool[i].hidden = true;
+}
 
 // --- Commandes --------------------------------------------------------------------------
 
@@ -1132,7 +1356,7 @@ $("vehiclesToggle").addEventListener("change", (event) => {
 
 $("isoToggles").addEventListener("change", () => {
   if (!app.data) return;
-  app.autoScale = false;
+  app.autoIsochrones = false;
   app.isochrones = [...$("isoToggles").querySelectorAll("input:checked")].map((input) => Number(input.value));
   updateUniforms();
   syncUrl();
@@ -1140,7 +1364,6 @@ $("isoToggles").addEventListener("change", () => {
 
 $("maxRange").addEventListener("input", (event) => {
   if (!app.data) return;
-  app.autoScale = false;
   app.maxMinutes = Number(event.target.value);
   updateLegend();
   updateUniforms();
@@ -1203,11 +1426,17 @@ $("share").addEventListener("click", async () => {
   }
 });
 
-document.addEventListener("visibilitychange", () => updateLoop());
+document.addEventListener("visibilitychange", () => renderer && updateLoop());
+// Carte sortie de l'écran (page défilée) : l'animation s'arrête.
+new IntersectionObserver(([entry]) => {
+  onScreen = entry.isIntersecting;
+  if (renderer) updateLoop();
+}).observe(canvas);
 
 // Clavier, comme la 2D : les flèches déplacent la vue, Entrée pose l'arrivée au centre, Maj + Entrée le départ.
 canvas.addEventListener("keydown", (event) => {
   if (!app.data) return;
+  wake();
   const forward = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0);
   if (forward.lengthSq() < 1) forward.set(0, 0, -1);
   forward.normalize().multiplyScalar(viewDistance() * 0.08);
@@ -1235,6 +1464,7 @@ const searchResults = $("searchResults");
 const searchStatus = $("searchStatus");
 let searchTimer = null;
 let searchController = null;
+let searchSeq = 0; // chaque saisie ou validation périme les réponses précédentes
 
 function searchStops(query) {
   const words = core.normalize(query).split(" ");
@@ -1306,8 +1536,10 @@ function showResults(results) {
 
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
+  const seq = ++searchSeq;
   const query = searchInput.value.trim();
   if (query.length < 3) {
+    searchController?.abort();
     searchResults.hidden = true;
     searchStatus.textContent = "";
     return;
@@ -1315,9 +1547,10 @@ searchInput.addEventListener("input", () => {
   searchTimer = setTimeout(async () => {
     searchStatus.textContent = t("searching");
     try {
-      showResults(await searchAddress(query));
+      const results = await searchAddress(query);
+      if (seq === searchSeq) showResults(results);
     } catch (error) {
-      if (error.name !== "AbortError") {
+      if (error.name !== "AbortError" && seq === searchSeq) {
         searchResults.hidden = true;
         searchStatus.textContent = t("search_error");
       }
@@ -1327,10 +1560,13 @@ searchInput.addEventListener("input", () => {
 
 $("searchForm").addEventListener("submit", async (event) => {
   event.preventDefault();
+  clearTimeout(searchTimer);
+  const seq = ++searchSeq;
   const query = searchInput.value.trim();
   if (query.length < 3) return;
   try {
     const results = await searchAddress(query);
+    if (seq !== searchSeq) return;
     if (results.length) chooseResult(results[0]);
     else toast(t(`address_outside_${CITY.areaKey}`));
   } catch (error) {
@@ -1344,16 +1580,26 @@ document.addEventListener("click", (event) => {
 
 // --- Démarrage ----------------------------------------------------------------------------
 
+/** Pastilles des lignes de la Ville : un clic isole la ligne sur la carte (affichage seul), un second la relâche. */
 function cityLineChips() {
-  $("cityLineChips").replaceChildren(...app.lines.lines.map((line) => {
-    const badge = document.createElement("span");
+  const chips = app.lines.lines.map((line) => {
+    const badge = document.createElement("button");
+    badge.type = "button";
     badge.className = "line-badge";
     badge.textContent = line.name;
     badge.style.background = line.color;
     badge.style.color = contrastText(line.color);
-    if (line.night) badge.title = t("night_lines_note");
+    badge.title = t("isolate_line", {name: line.name}) + (line.night ? ` ${t("night_lines_note")}` : "");
+    badge.setAttribute("aria-pressed", "false");
+    badge.addEventListener("click", () => {
+      app.isolated = app.isolated === line.name ? null : line.name;
+      for (const chip of chips) chip.setAttribute("aria-pressed", String(chip.textContent === app.isolated));
+      drawLines();
+      wake();
+    });
     return badge;
-  }));
+  });
+  $("cityLineChips").replaceChildren(...chips);
 }
 
 async function init() {
@@ -1399,10 +1645,13 @@ async function init() {
   controls.screenSpacePanning = false;
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
   controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
-  controls.minDistance = 600;
+  controls.zoomToCursor = true; // comme la 2D : la molette zoome sous le pointeur
+  // La grille des temps est à 200 m : plus près, on ne verrait que deux ou trois cases.
+  controls.minDistance = 1000;
   controls.maxDistance = 120000;
   controls.maxPolarAngle = THREE.MathUtils.degToRad(80);
   controls.addEventListener("change", requestRender);
+  controls.addEventListener("start", wake);
   const [vl, vb, vr, vt] = app.data.meta.viewBounds;
   const centre = [(vl + vr) / 2, (vb + vt) / 2];
   const target = toScene(centre[0], centre[1], groundHeight(...centre));

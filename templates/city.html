@@ -41,6 +41,7 @@
           </aside>
 
           <div id="toast" class="toast" role="status" hidden></div>
+          <div id="hoverTime" class="hover-time" aria-hidden="true" hidden></div>
 
           <div class="map-buttons">
             <button id="zoomIn" type="button" class="icon-button" aria-label="${zoom_in}">+</button>
@@ -51,7 +52,7 @@
 
           <div class="legend" role="group" aria-label="${scale}">
             <div id="legendBar" class="legend-bar" aria-hidden="true"></div>
-            <div class="legend-labels"><span>0</span><span id="legendMid"></span><span id="legendMax"></span></div>
+            <div id="legendTicks" class="legend-ticks"></div>
           </div>
         </div>
 
@@ -69,9 +70,9 @@
             <label class="pill-toggle"><input type="checkbox" value="60" /> ${minute_60}</label>
           </div>
           <div class="control-group">
-            <label class="control-label" for="maxRange">${scale}</label>
-            <input id="maxRange" type="range" min="20" max="90" step="5" value="45" />
-            <output id="maxValue" for="maxRange">${minute_45}</output>
+            <label class="control-label" for="maxRange">${show_up_to}</label>
+            <input id="maxRange" type="range" min="20" max="120" step="5" value="90" />
+            <output id="maxValue" for="maxRange"></output>
           </div>
           <div class="control-group actions">
             <button id="locate" type="button" class="button">${my_position}</button>

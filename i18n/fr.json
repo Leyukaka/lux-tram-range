@@ -80,7 +80,7 @@
   "departure_address": "Adresse de départ",
   "step_one": "1. Départ : cherchez une adresse ou glissez le point vert.",
   "step_two": "2. Arrivée : cliquez sur la carte pour voir la durée et l'itinéraire.",
-  "step_three": "3. Lecture : vert = proche, rouge = loin. L'échelle suit le zoom : 15 et 30 min en ville, 30 et 60 sur le pays.",
+  "step_three": "3. Lecture : vert = proche, rouge = 45 min, prune = 90 min, mêmes couleurs à tous les zooms. Survolez la carte pour lire un temps.",
   "map_label": "Carte des temps de trajet",
   "noscript": "Activez JavaScript pour calculer les trajets dans votre navigateur.",
   "departure": "Départ",
@@ -140,5 +140,7 @@
   "bus_lines": "Lignes de bus",
   "relief_label": "Relief",
   "relief_auto": "Auto",
-  "help_3d": "Clic : arrivée · glisser le point vert : départ · glisser : déplacer · clic droit ou deux doigts : tourner · molette ou pincer : zoomer"
+  "help_3d": "Clic : arrivée · glisser un point : déplacer le départ ou l'arrivée · glisser : déplacer · clic droit ou deux doigts : tourner · molette ou pincer : zoomer",
+  "show_up_to": "Afficher jusqu'à",
+  "isolate_line": "Afficher seulement la ligne {name} (affichage seul, le calcul ne change pas)"
 }

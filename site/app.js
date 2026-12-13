@@ -1,7 +1,7 @@
 import { decode } from "./data-format.mjs";
 import { createModel, hypot } from "./solver.mjs";
 import * as core from "./map-core.mjs";
-import { PALETTE, HEAT_UPSAMPLE, clamp, normalize, featureCentre } from "./map-core.mjs";
+import { HEAT_UPSAMPLE, clamp, normalize, featureCentre } from "./map-core.mjs";
 // Carte des temps de trajet en transports en commun (tram.camilleroux.com).
 // La ville affichée est décrite par le bloc JSON #city-config de la page.
 // Luxembourg transport travel times.
@@ -17,9 +17,9 @@ const GEOCODER_URL = "https://map.geoportail.lu/fulltextsearch";
 
 const DEFAULT_FROM = CITY.defaultFrom;
 const MODE_LABELS = Object.fromEntries(["train", "tram", "metro", "rer", "funicular", "cable", "ferry", "busway", "bus"].map(mode => [mode, t(`mode_${mode}`)]));
-// Echelle des couleurs : 45 min en ville, plus longue pour le pays entier (config de la carte).
-const DEFAULT_MAX = CITY.defaultMax ?? 45;
-const SCALE_MAX = CITY.scaleMax ?? 90;
+// Les couleurs sont fixes en minutes (map-core.mjs) ; le curseur règle seulement jusqu'où la carte est colorée.
+const DEFAULT_MAX = CITY.defaultMax ?? 90;
+const SCALE_MAX = CITY.scaleMax ?? 120;
 const ISOCHRONE_OPTIONS = [15, 30, 45, 60];
 const DEFAULT_ISOCHRONES = [15, 30];
 const REACH_MINUTES = 30;
@@ -33,6 +33,7 @@ const RAIL_NAME_RADIUS = 400; // mètres
 
 // Du plus proche (vert) au plus lointain (rouge) ; au-delà du max : gris.
 const HEAT_ALPHA = 0.78;
+const LAND_RGB = [228, 226, 220]; // COLORS.land : la légende montre les couleurs telles qu'elles apparaissent sur la terre
 
 const COLORS = {
   background: "#f1efe9",
@@ -62,7 +63,10 @@ const app = {
   to: null, // { point, label }
   includeBus: true,
   maxMinutes: DEFAULT_MAX,
-  autoScale: true, // échelle et isochrones suivent le zoom tant que l'utilisateur n'y touche pas
+  autoIsochrones: true, // les isochrones suivent le zoom tant que l'utilisateur n'y touche pas
+  heatKey: null, // point et réseau de la carte partant de l'arrivée : inchangés, la grille est gardée
+  itinerary: null,
+  hover: null,
   isochrones: [...DEFAULT_ISOCHRONES],
   heatFrom: "from", // la heatmap part du départ ou de l'arrivée
   solution: null, // plus courts chemins depuis le départ (panneau, itinéraire)
@@ -198,26 +202,23 @@ function fitView() {
   const [bx0, by0, bx1, by1] = app.data.meta.bounds;
   const wholeScale = Math.min((width - pad * 2) / (bx1 - bx0), (height - pad * 2) / (by1 - by0));
   app.view = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale, fitScale: scale, minScale: Math.min(scale * MIN_ZOOM_FACTOR, wholeScale * 0.9) };
-  autoScale();
+  followZoom();
 }
 
-/**
- * Échelle automatique : 45 min quand une douzaine de kilomètres sont visibles (la ville), jusqu'à 90 min pour le
- * pays entier ; isochrones 15/30 puis 30/60. Coupée dès que l'utilisateur règle l'échelle ou les isochrones.
- */
-function autoScale() {
-  if (!app.autoScale || !app.data) return;
-  const visibleKm = app.size.width / app.view.scale / 1000;
-  const t = clamp((visibleKm - 12) / (70 - 12), 0, 1);
-  const max = Math.round((45 + t * 45) / 5) * 5;
-  const isochrones = max < 60 ? [15, 30] : [30, 60];
-  if (max === app.maxMinutes && isochrones.join() === app.isochrones.join()) return;
-  app.maxMinutes = max;
+/** Isochrones 15/30 sur la ville, 30/60 sur le pays, tant que l'utilisateur ne les a pas choisies. */
+function followZoom() {
+  if (!app.autoIsochrones || !app.data) return;
+  const isochrones = core.zoomIsochrones(app.size.width / app.view.scale / 1000, app.isochrones);
+  if (isochrones.join() === app.isochrones.join()) return;
   app.isochrones = isochrones;
-  $("maxRange").value = String(max);
   for (const input of $("isoToggles").querySelectorAll("input")) input.checked = isochrones.includes(Number(input.value));
-  updateLegend();
-  if (app.grid) paintHeat(app.grid);
+}
+
+/** Garde le centre de la vue dans l'emprise de la carte : on ne peut pas la perdre hors de l'écran. */
+function clampView() {
+  const [minX, minY, maxX, maxY] = app.data.meta.bounds;
+  app.view.cx = clamp(app.view.cx, minX, maxX);
+  app.view.cy = clamp(app.view.cy, minY, maxY);
 }
 
 function zoomAt(factor, screenX, screenY) {
@@ -227,7 +228,8 @@ function zoomAt(factor, screenX, screenY) {
   const after = unproject(screenX, screenY);
   app.view.cx += before[0] - after[0];
   app.view.cy += before[1] - after[1];
-  autoScale();
+  clampView();
+  followZoom();
   requestRender();
 }
 
@@ -395,6 +397,45 @@ function drawMarker(point, color, label) {
   ctx.fillText(label, left + width / 2, top + 11.5);
 }
 
+/** Itinéraire vers l'arrivée : trajets à la couleur de la ligne (d'arrêt en arrêt), marche en pointillé. */
+function drawItinerary() {
+  if (!app.to || !app.itinerary) return;
+  const { graph } = app.model;
+  const chain = app.itinerary.chain;
+  const at = (state) => project(app.data.stations[graph.station[state]].point);
+  const legs = [];
+  if (!chain.length) {
+    legs.push({ walk: true, points: [project(app.from.point), project(app.to.point)] });
+  } else {
+    legs.push({ walk: true, points: [project(app.from.point), at(chain[0])] });
+    for (let i = 1; i < chain.length; i += 1) {
+      const [a, b] = [chain[i - 1], chain[i]];
+      if (graph.station[a] === graph.station[b]) continue;
+      const ride = graph.route[a] === graph.route[b];
+      const last = legs.at(-1);
+      if (ride && !last.walk && last.route === graph.route[a]) last.points.push(at(b));
+      else legs.push(ride ? { route: graph.route[a], points: [at(a), at(b)] } : { walk: true, points: [at(a), at(b)] });
+    }
+    legs.push({ walk: true, points: [at(chain.at(-1)), project(app.to.point)] });
+  }
+  const stroke = (points, color, width, dash = []) => {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const leg of legs) stroke(leg.points, "rgba(255, 255, 255, 0.95)", leg.walk ? 5 : 8);
+  for (const leg of legs) {
+    if (leg.walk) stroke(leg.points, "#111111", 2.5, [1, 6]);
+    else stroke(leg.points, app.data.routeInfo[leg.route]?.color ?? "#111111", 5);
+  }
+  ctx.setLineDash([]);
+}
+
 function render() {
   app.frameRequested = false;
   if (!app.data) return;
@@ -447,8 +488,9 @@ function render() {
   useScreenTransform();
   drawCommuneNames();
   drawStops();
+  drawItinerary();
   if (app.to) {
-    const minutes = app.solution ? formatMinutes(travelTo(app.solution, app.to.point).minutes) : null;
+    const minutes = app.itinerary ? formatMinutes(app.itinerary.minutes) : null;
     drawMarker(app.to.point, COLORS.to, app.heatFrom === "to" ? `${t("arrival")} · ${minutes}` : minutes);
   }
   if (app.from) drawMarker(app.from.point, COLORS.from, t("departure"));
@@ -498,9 +540,16 @@ function heatSource() {
 function recompute({ fast = false } = {}) {
   if (!app.from) return;
   app.solution = solveFrom(app.from.point);
-  app.heatSolution = heatSource() === app.from ? app.solution : solveFrom(app.to.point);
-  app.grid = computeGrid(app.heatSolution);
-  paintHeat(app.grid, { fast });
+  // Carte partant de l'arrivée : tant que l'arrivée et le réseau ne changent pas (glisser du départ), la grille reste.
+  const key = heatSource() === app.from ? null : `${app.to.point}|${app.includeBus}`;
+  if (!key || key !== app.heatKey || !app.grid) {
+    app.heatSolution = key ? solveFrom(app.to.point) : app.solution;
+    app.grid = computeGrid(app.heatSolution);
+    paintHeat(app.grid, { fast });
+  } else if (!fast) {
+    paintHeat(app.grid);
+  }
+  app.heatKey = key;
   updatePanel();
   requestRender();
 }
@@ -544,10 +593,12 @@ function updatePanel() {
   $("tripFrom").textContent = app.from?.label ?? t("empty");
   const result = $("tripResult");
   if (!app.to || !app.solution) {
+    app.itinerary = null;
     result.hidden = true;
     $("tripHint").hidden = false;
   } else {
     const itinerary = buildItinerary(app.solution, app.to.point);
+    app.itinerary = itinerary;
     result.hidden = false;
     $("tripHint").hidden = true;
     $("tripTo").textContent = app.to.label;
@@ -605,10 +656,14 @@ function contrastText(hex) {
 }
 
 function updateLegend() {
-  const stops = PALETTE.map(([t, [r, g, b]]) => `rgb(${r}, ${g}, ${b}) ${Math.round(t * 100)}%`);
-  $("legendBar").style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
-  $("legendMid").textContent = t("minutes", {n: Math.round(app.maxMinutes / 2)});
-  $("legendMax").textContent = t("minutes", {n: app.maxMinutes});
+  const { gradient, ticks } = core.legend(app.maxMinutes, LAND_RGB, HEAT_ALPHA);
+  $("legendBar").style.background = gradient;
+  $("legendTicks").replaceChildren(...ticks.map(({ minutes, at }, i) => {
+    const tick = document.createElement("span");
+    tick.textContent = i === ticks.length - 1 ? t("minutes", {n: minutes}) : String(minutes);
+    tick.style.left = `${at * 100}%`;
+    return tick;
+  }));
   $("maxValue").textContent = t("minutes", {n: app.maxMinutes});
 }
 
@@ -628,11 +683,9 @@ function syncUrl() {
   if (app.to) params.set("to", formatPair(app.to.point));
   if (app.to && app.heatFrom === "to") params.set("carte", "arrivee");
   if (!app.includeBus) params.set("bus", "0");
-  if (!app.autoScale) {
-    // Échelle et isochrones choisies à la main : le lien les garde. En mode automatique, elles suivent le zoom.
-    params.set("max", String(app.maxMinutes));
-    params.set("iso", [...app.isochrones].sort((a, b) => a - b).join(",") || "0");
-  }
+  if (app.maxMinutes !== DEFAULT_MAX) params.set("max", String(app.maxMinutes));
+  // Isochrones choisies à la main : le lien les garde. Sinon, elles suivent le zoom.
+  if (!app.autoIsochrones) params.set("iso", [...app.isochrones].sort((a, b) => a - b).join(",") || "0");
   const query = params.toString().replaceAll("%2C", ",");
   history.replaceState(null, "", query ? `?${query}` : location.pathname);
   for (const link of document.querySelectorAll("a[data-language], a[data-keep-state]")) link.search = location.search;
@@ -643,7 +696,7 @@ function restoreFromUrl() {
   app.includeBus = params.get("bus") !== "0";
   $("busToggle").checked = app.includeBus;
   const max = Number(params.get("max"));
-  if (params.has("max") || params.has("iso")) app.autoScale = false;
+  if (params.has("iso")) app.autoIsochrones = false;
   if (max >= 20 && max <= SCALE_MAX && max % 5 === 0) app.maxMinutes = max;
   $("maxRange").max = String(SCALE_MAX);
   $("maxRange").value = String(app.maxMinutes);
@@ -698,6 +751,7 @@ canvas.addEventListener("pointerdown", (event) => {
     app.drag = { kind: "pinch", distance: hypot(a, b) };
     return;
   }
+  hideHover();
   const pointer = pointerKind(event);
   const marker = markerAt(screen, pointer);
   app.drag = marker
@@ -713,7 +767,10 @@ canvas.addEventListener("pointermove", (event) => {
   const drag = app.drag;
 
   if (!drag) {
-    canvas.classList.toggle("over-marker", Boolean(markerAt(screen)));
+    const marker = markerAt(screen);
+    canvas.classList.toggle("over-marker", Boolean(marker));
+    if (event.pointerType === "mouse" && !marker) showHover(screen);
+    else hideHover();
     return;
   }
   if (drag.kind === "pinch" && app.pointers.size === 2) {
@@ -722,15 +779,23 @@ canvas.addEventListener("pointermove", (event) => {
     zoomAt(distance / drag.distance, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
     drag.distance = distance;
   } else if (drag.kind === "marker") {
-    const world = unproject(...screen);
-    if (drag.marker === "from") setFrom(world, null, { quiet: true, fast: true });
-    else setTo(world, null, { quiet: true, fast: true });
+    // Un calcul par image au plus : les événements du pointeur arrivent plus vite que l'écran ne se redessine.
+    drag.pending = unproject(...screen);
+    if (!drag.frame) {
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0;
+        if (app.drag !== drag) return;
+        if (drag.marker === "from") setFrom(drag.pending, null, { quiet: true, fast: true });
+        else setTo(drag.pending, null, { quiet: true, fast: true });
+      });
+    }
   } else if (drag.kind === "pan") {
     if (!drag.moved && hypot(screen, drag.start) < drag.slop) return;
     drag.moved = true;
     canvas.classList.add("panning");
     app.view.cx -= (screen[0] - drag.last[0]) / app.view.scale;
     app.view.cy += (screen[1] - drag.last[1]) / app.view.scale;
+    clampView();
     drag.last = screen;
     requestRender();
   }
@@ -745,8 +810,15 @@ function endPointer(event) {
     return;
   }
   app.drag = null;
+  if (drag.frame) cancelAnimationFrame(drag.frame);
   canvas.classList.remove("panning");
-  if (event.type === "pointercancel") return;
+  if (event.type === "pointercancel") {
+    if (drag.kind === "marker") {
+      recompute();
+      syncUrl();
+    }
+    return;
+  }
   if (drag.kind === "pan" && !drag.moved) {
     if (!setTo(unproject(...eventPoint(event)))) toast(t(`point_outside_${CITY.areaKey}`));
   } else if (drag.kind === "marker") {
@@ -761,6 +833,33 @@ canvas.addEventListener("dblclick", (event) => {
 
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("pointerleave", hideHover);
+
+// Temps lu au survol (souris) : la durée vers le point visé, depuis le point d'où part la carte des temps.
+const hoverTip = $("hoverTime");
+let hoverFrame = 0;
+function showHover(screen) {
+  app.hover = screen;
+  if (hoverFrame) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = 0;
+    if (!app.hover || !app.heatSolution) return;
+    const world = unproject(...app.hover);
+    if (!isOnLand(world)) {
+      hoverTip.hidden = true;
+      return;
+    }
+    hoverTip.textContent = formatMinutes(travelTo(app.heatSolution, world).minutes);
+    hoverTip.style.left = `${app.hover[0]}px`;
+    hoverTip.style.top = `${app.hover[1]}px`;
+    hoverTip.hidden = false;
+  });
+}
+
+function hideHover() {
+  app.hover = null;
+  hoverTip.hidden = true;
+}
 canvas.addEventListener(
   "wheel",
   (event) => {
@@ -840,14 +939,13 @@ $("busToggle").addEventListener("change", (event) => {
 });
 
 $("isoToggles").addEventListener("change", () => {
-  app.autoScale = false;
+  app.autoIsochrones = false;
   app.isochrones = [...$("isoToggles").querySelectorAll("input:checked")].map((input) => Number(input.value));
   requestRender();
   syncUrl();
 });
 
 $("maxRange").addEventListener("input", (event) => {
-  app.autoScale = false;
   app.maxMinutes = Number(event.target.value);
   updateLegend();
   if (app.grid) paintHeat(app.grid);
@@ -918,6 +1016,7 @@ const searchInput = $("searchInput");
 const searchResults = $("searchResults");
 let searchTimer = null;
 let searchController = null;
+let searchSeq = 0; // chaque saisie ou validation périme les réponses précédentes
 
 /** Arrêts de tram dont le nom contient tous les mots tapés. */
 function searchStops(query) {
@@ -997,8 +1096,10 @@ function chooseResult(result) {
 
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
+  const seq = ++searchSeq;
   const query = searchInput.value.trim();
   if (query.length < 3) {
+    searchController?.abort();
     searchResults.hidden = true;
     searchStatus.textContent = "";
     return;
@@ -1006,9 +1107,10 @@ searchInput.addEventListener("input", () => {
   searchTimer = setTimeout(async () => {
     searchStatus.textContent = t("searching");
     try {
-      showResults(await searchAddress(query));
+      const results = await searchAddress(query);
+      if (seq === searchSeq) showResults(results);
     } catch (error) {
-      if (error.name !== "AbortError") {
+      if (error.name !== "AbortError" && seq === searchSeq) {
         searchResults.hidden = true;
         searchStatus.textContent = t("search_error");
       }
@@ -1018,10 +1120,13 @@ searchInput.addEventListener("input", () => {
 
 $("searchForm").addEventListener("submit", async (event) => {
   event.preventDefault();
+  clearTimeout(searchTimer);
+  const seq = ++searchSeq;
   const query = searchInput.value.trim();
   if (query.length < 3) return;
   try {
     const results = await searchAddress(query);
+    if (seq !== searchSeq) return;
     if (results.length) chooseResult(results[0]);
     else toast(t(`address_outside_${CITY.areaKey}`));
   } catch (error) {
@@ -1059,6 +1164,7 @@ canvas.addEventListener("keydown", (event) => {
   if (moves[event.key]) {
     app.view.cx += moves[event.key][0];
     app.view.cy += moves[event.key][1];
+    clampView();
     requestRender();
   } else if (event.key === "Enter") {
     const center = unproject(app.size.width / 2, app.size.height / 2);

@@ -668,13 +668,43 @@ h1 {
   border-radius: 999px;
 }
 
-.legend-labels {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
+.legend-ticks {
+  position: relative;
+  height: 1.2em;
+  margin: 4px 6px 0;
   color: var(--ink-soft);
   font-size: 0.75rem;
   font-weight: 500;
+}
+
+.legend-ticks span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.legend-ticks span:first-child {
+  transform: translateX(-6px);
+}
+
+.legend-ticks span:last-child {
+  transform: translateX(calc(-100% + 6px));
+}
+
+/* Temps lu au survol, collé au pointeur. */
+.hover-time {
+  position: absolute;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(17, 17, 17, 0.86);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  pointer-events: none;
+  transform: translate(14px, -30px);
+  white-space: nowrap;
 }
 
 /* --- Controls ----------------------------------------------------------- */
@@ -1389,7 +1419,7 @@ output {
 }
 
 .stage-3d.night .trip-hint,
-.stage-3d.night .legend-labels,
+.stage-3d.night .legend-ticks,
 .stage-3d.night .trip-eyebrow {
   color: #b9c3d0;
 }
@@ -1479,3 +1509,61 @@ output {
   }
 }
 
+
+/* Repères de la vue 3D : communes de loin, gares de près, durée des isochrones. */
+.landmark-3d {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: rgba(40, 40, 40, 0.8);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
+  white-space: nowrap;
+}
+
+.landmark-3d.commune {
+  color: rgba(40, 40, 40, 0.6);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.landmark-3d.station::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border: 1.5px solid #333;
+  border-radius: 50%;
+  background: #fff;
+  vertical-align: 1px;
+}
+
+.landmark-3d.iso {
+  color: #111;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.stage-3d.night .landmark-3d {
+  color: rgba(225, 232, 242, 0.85);
+  text-shadow: 0 0 3px #070a10, 0 0 3px #070a10, 0 0 2px #070a10;
+}
+
+.stage-3d.night .landmark-3d.iso {
+  color: #f2f2f2;
+}
+
+/* Pastilles des lignes de la Ville : boutons qui isolent une ligne sur la carte. */
+.line-chips button.line-badge {
+  border: 2px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.line-chips button.line-badge[aria-pressed="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px #fff inset;
+}

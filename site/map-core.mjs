@@ -2,16 +2,20 @@
 // contrôles de tools/ : grille des temps, image de la carte de chaleur, isochrones, itinéraire, géographie.
 import { hypot } from "./solver.mjs";
 
-// Du plus proche (vert) au plus lointain (rouge) ; au-delà du max : gris.
+// Échelle fixe, ancrée en minutes : une couleur veut dire la même durée à tous les zooms. Vert tout près, rouge à
+// 45 min (les teintes de la ville), puis brique et prune sombre pour le pays lointain.
 export const PALETTE = [
   [0, [47, 150, 18]],
-  [0.25, [126, 200, 80]],
-  [0.5, [226, 228, 120]],
-  [0.75, [244, 182, 112]],
-  [1, [226, 120, 120]],
+  [10, [126, 200, 80]],
+  [20, [226, 228, 120]],
+  [30, [244, 182, 112]],
+  [45, [226, 120, 120]],
+  [60, [178, 86, 104]],
+  [90, [104, 58, 104]],
 ];
-// Au-delà du max, la couleur s'efface progressivement jusqu'à laisser voir le fond.
+// Au-delà du maximum affiché (« afficher jusqu'à »), la couleur s'efface sur 15 % de plus jusqu'à laisser voir le fond.
 export const BEYOND_FADE = 0.15;
+export const LEGEND_TICKS = [0, 15, 30, 45, 60, 90, 120];
 export const HEAT_UPSAMPLE = 3;
 const LUT_SIZE = 512;
 const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -19,16 +23,46 @@ const RIVER_BRIDGE_CELLS = 4; // cases de 200 m : de quoi traverser le Rhône ou
 
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-export function paletteColor(t) {
+/** Couleur d'une durée en minutes. */
+export function paletteColor(minutes) {
   for (let i = 1; i < PALETTE.length; i += 1) {
     const [stop, color] = PALETTE[i];
-    if (t <= stop) {
+    if (minutes <= stop) {
       const [prevStop, prevColor] = PALETTE[i - 1];
-      const mix = (t - prevStop) / (stop - prevStop);
+      const mix = Math.max(0, (minutes - prevStop) / (stop - prevStop));
       return prevColor.map((channel, c) => Math.round(channel + (color[c] - channel) * mix));
     }
   }
   return PALETTE[PALETTE.length - 1][1];
+}
+
+/** Couleur vue sur la carte : la palette posée sur le fond de terre avec la transparence de la carte des temps. */
+export function blendedColor(minutes, land, alpha) {
+  return paletteColor(minutes).map((channel, c) => Math.round(land[c] + (channel - land[c]) * alpha));
+}
+
+/** Dégradé CSS et graduations de la légende pour un maximum affiché (minutes). */
+export function legend(maxMinutes, land, alpha) {
+  const css = ([r, g, b]) => `rgb(${r}, ${g}, ${b})`;
+  const stops = [];
+  for (let minutes = 0; minutes <= maxMinutes; minutes += 2.5) {
+    stops.push(`${css(blendedColor(minutes, land, alpha))} ${((minutes / maxMinutes) * 100).toFixed(1)}%`);
+  }
+  // Les graduations trop proches de leur voisine (moins de 12 % de la barre) sont omises.
+  const ticks = [];
+  for (const minutes of LEGEND_TICKS.filter((m) => m <= maxMinutes)) {
+    if (!ticks.length || (minutes - ticks.at(-1)) / maxMinutes >= 0.12) ticks.push(minutes);
+  }
+  if (ticks.at(-1) !== maxMinutes && (maxMinutes - ticks.at(-1)) / maxMinutes < 0.12) ticks.pop();
+  if (ticks.at(-1) !== maxMinutes) ticks.push(maxMinutes);
+  return { gradient: `linear-gradient(90deg, ${stops.join(", ")})`, ticks: ticks.map((minutes) => ({ minutes, at: minutes / maxMinutes })) };
+}
+
+/** Isochrones qui suivent le zoom (15/30 sur la ville, 30/60 sur le pays), avec une marge pour ne pas battre. */
+export function zoomIsochrones(visibleKm, current) {
+  const far = current.join() === "30,60";
+  if (far ? visibleKm < 30 : visibleKm > 40) return far ? [15, 30] : [30, 60];
+  return far ? [30, 60] : [15, 30];
 }
 
 // --- Géographie -----------------------------------------------------------------
@@ -231,18 +265,19 @@ export function heatPixels(grid, maxMinutes, upsample = HEAT_UPSAMPLE) {
   // Étend les valeurs d'un cran hors de la terre pour que le lissage ne fonce pas les côtes.
   const filled = fillGaps(times, cols, rows, 2);
 
-  // Table de couleurs précalculée : t ∈ [0, 1 + BEYOND_FADE] découpé en LUT_SIZE pas.
-  const lutMax = 1 + BEYOND_FADE;
+  // Table de couleurs précalculée : minutes ∈ [0, maxMinutes × (1 + BEYOND_FADE)] découpées en LUT_SIZE pas.
+  const lutMax = maxMinutes * (1 + BEYOND_FADE);
   const lut = new Uint32Array(LUT_SIZE);
   const lutBytes = new Uint8Array(lut.buffer);
   for (let i = 0; i < LUT_SIZE; i += 1) {
-    const t = (i / (LUT_SIZE - 1)) * lutMax;
-    const [r, g, b] = paletteColor(Math.min(t, 1));
-    const alpha = t <= 1 ? 255 : Math.round(clamp(1 - (t - 1) / BEYOND_FADE, 0, 1) * 255);
+    const minutes = (i / (LUT_SIZE - 1)) * lutMax;
+    const [r, g, b] = paletteColor(minutes);
+    const beyond = minutes / maxMinutes - 1;
+    const alpha = beyond <= 0 ? 255 : Math.round(clamp(1 - beyond / BEYOND_FADE, 0, 1) * 255);
     lutBytes.set([r, g, b, alpha], i * 4);
   }
   const pixels = new Uint32Array(data.buffer);
-  const toLut = (LUT_SIZE - 1) / (maxMinutes * lutMax);
+  const toLut = (LUT_SIZE - 1) / lutMax;
   const step = 1 / upsample;
   for (let y = 0; y < height; y += 1) {
     const gy = (y + 0.5) * step - 0.5;

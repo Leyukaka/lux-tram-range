@@ -80,7 +80,7 @@
   "departure_address": "Startadresse",
   "step_one": "1. Start: Suchen Sie eine Adresse oder ziehen Sie den grünen Punkt.",
   "step_two": "2. Ziel: Klicken Sie auf die Karte für Fahrzeit und Route.",
-  "step_three": "3. Lesen: grün = nah, rot = fern. Die Skala folgt dem Zoom: 15 und 30 Min. in der Stadt, 30 und 60 im ganzen Land.",
+  "step_three": "3. Lesen: grün = nah, rot = 45 Min., pflaume = 90 Min., gleiche Farben bei jedem Zoom. Fahren Sie über die Karte, um eine Zeit abzulesen.",
   "map_label": "Fahrzeitkarte",
   "noscript": "Aktivieren Sie JavaScript, um Routen im Browser zu berechnen.",
   "departure": "Start",
@@ -140,5 +140,7 @@
   "bus_lines": "Buslinien",
   "relief_label": "Relief",
   "relief_auto": "Auto",
-  "help_3d": "Klick: Ziel · grünen Punkt ziehen: Start · ziehen: verschieben · Rechtsklick oder zwei Finger: drehen · Mausrad oder Zoomgeste: zoomen"
+  "help_3d": "Klick: Ziel · Punkt ziehen: Start oder Ziel verschieben · ziehen: verschieben · Rechtsklick oder zwei Finger: drehen · Mausrad oder Zoomgeste: zoomen",
+  "show_up_to": "Anzeigen bis",
+  "isolate_line": "Nur Linie {name} zeigen (nur Anzeige, die Berechnung bleibt gleich)"
 }

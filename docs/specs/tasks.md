@@ -166,3 +166,16 @@ Une tâche correspond à un commit. Les références renvoient à `requirements.
 - [ ] 33. Vérification
   - `check_grid`, `check_trips`, banc d'essai ; mêmes durées en 2D et en 3D ; navigateur, mobile, console, poids.
   - _Exigences : R17_
+
+- [ ] 34. Suites des revues Fable et Codex (2026-12-13), branche `next`
+  - Palette fixe en minutes (2D et 3D), « afficher jusqu'à » 90 min par défaut, légende graduée et fidèle aux
+    couleurs de la carte, isochrones selon le zoom avec marge.
+  - Temps lu au survol (2D et 3D), itinéraire tracé en 2D, tronçons à la couleur de la ligne et marche en
+    pointillé (2D et 3D).
+  - 3D : glisser de l'arrivée, zoom sous le pointeur, un seul doigt suivi pendant un glisser, pastilles qui
+    isolent une ligne, repères (communes, arrêts ferrés, isochrones), couleurs sRGB du brouillard, ombrage adouci
+    sous la carte des temps, rendu continu seulement pendant l'animation (pause après 20 s, hors écran, coupée par
+    défaut sur mobile), distance minimale 1 km, carte bornée.
+  - 2D : glisser regroupé par image, grille de l'arrivée gardée pendant le glisser du départ, carte bornée.
+  - Recherche (2D et 3D) : réponses périmées ignorées, Entrée annule la recherche en attente.
+
