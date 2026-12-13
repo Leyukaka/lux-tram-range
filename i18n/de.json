@@ -142,5 +142,9 @@
   "relief_auto": "Auto",
   "help_3d": "Klick: Ziel · Punkt ziehen: Start oder Ziel verschieben · ziehen: verschieben · Rechtsklick oder zwei Finger: drehen · Mausrad oder Zoomgeste: zoomen",
   "show_up_to": "Anzeigen bis",
-  "isolate_line": "Nur Linie {name} zeigen (nur Anzeige, die Berechnung bleibt gleich)"
+  "isolate_line": "Nur Linie {name} zeigen (nur Anzeige, die Berechnung bleibt gleich)",
+  "arrival_address": "Zieladresse",
+  "arrival_placeholder": "Ankunft in (Adresse, Haltestelle…)",
+  "from_position": "Von meinem Standort",
+  "to_position": "Zu meinem Standort"
 }

@@ -178,4 +178,7 @@ Une tâche correspond à un commit. Les références renvoient à `requirements.
     défaut sur mobile), distance minimale 1 km, carte bornée.
   - 2D : glisser regroupé par image, grille de l'arrivée gardée pendant le glisser du départ, carte bornée.
   - Recherche (2D et 3D) : réponses périmées ignorées, Entrée annule la recherche en attente.
+  - Recherche à deux champs, départ et arrivée (comme les planificateurs de mobiliteit.lu), module partagé
+    `site/search.mjs` : « Ma position » en tête, durée depuis le départ à côté de chaque arrivée proposée,
+    bouton d'inversion, champs remplis par les clics sur la carte.
 

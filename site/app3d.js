@@ -6,6 +6,7 @@ import { LineMaterial } from "./vendor/three-0.186.1/addons/LineMaterial.js";
 import { decode } from "./data-format.mjs";
 import { createModel, hypot } from "./solver.mjs";
 import * as core from "./map-core.mjs";
+import * as search from "./search.mjs";
 // Vue 3D (essai, R17) : la carte des temps posée sur le relief LiDAR, avec le tram, les trains et les lignes de la
 // Ville. Les temps, la carte de chaleur, les isochrones et l'itinéraire viennent des mêmes fonctions que la 2D.
 
@@ -16,7 +17,6 @@ function t(key, vars = {}) {
 }
 const CITY = JSON.parse(document.getElementById("city-config").textContent);
 const dataUrl = (name, version) => new URL(`./data/${name}.json?v=${version}`, import.meta.url);
-const GEOCODER_URL = "https://map.geoportail.lu/fulltextsearch";
 
 // Couleurs fixes en minutes (map-core.mjs) ; le curseur règle seulement jusqu'où la carte est colorée.
 const DEFAULT_MAX = CITY.defaultMax ?? 90;
@@ -832,6 +832,8 @@ function routeLabel(routeId) {
 
 function updatePanel() {
   $("tripFrom").textContent = app.from?.label ?? t("empty");
+  fromField?.set(app.from?.label);
+  toField?.set(app.to?.label);
   const result = $("tripResult");
   if (!app.to || !app.solution) {
     app.itinerary = null;
@@ -1376,14 +1378,26 @@ $("ambiance").addEventListener("click", (event) => {
   if (value && (value === "nuit") !== app.night) setAmbiance(value === "nuit");
 });
 
-$("removeTo").addEventListener("click", () => {
+function removeTo() {
   app.to = null;
   if (app.heatFrom === "to") setHeatFrom("from");
-  drawRoute();
   updatePanel();
+  drawRoute();
   syncUrl();
   requestRender();
-});
+}
+$("removeTo").addEventListener("click", removeTo);
+
+/** Inverse départ et arrivée ; la carte des temps repart du nouveau départ. */
+function swapTrip() {
+  if (!app.to) {
+    toast(t("place_arrival"));
+    return;
+  }
+  [app.from, app.to] = [app.to, app.from];
+  setHeatFrom("from");
+  syncUrl();
+}
 
 $("heatFrom").addEventListener("click", (event) => {
   if (!app.data) return;
@@ -1457,126 +1471,59 @@ canvas.addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 
-// --- Recherche d'adresse (même logique que la 2D) ----------------------------------------
+// --- Recherche de lieux : départ et arrivée (site/search.mjs) ----------------
 
-const searchInput = $("searchInput");
-const searchResults = $("searchResults");
 const searchStatus = $("searchStatus");
-let searchTimer = null;
-let searchController = null;
-let searchSeq = 0; // chaque saisie ou validation périme les réponses précédentes
 
-function searchStops(query) {
-  const words = core.normalize(query).split(" ");
-  return app.data.stations
-    .filter((station) => station.rail && words.every((word) => core.normalize(station.name).includes(word)))
-    .slice(0, 3)
-    .map((station) => ({
-      label: station.name,
-      context: t("station_context", {lines: station.routes.filter((id) => app.data.routeInfo[id]?.rail).map((id) => routeLabel(id)).join(", ")}),
-      point: station.point,
-    }));
-}
-
-async function searchAddress(query) {
-  const stops = searchStops(query);
-  searchController?.abort();
-  searchController = new AbortController();
-  const params = new URLSearchParams({ query, limit: "6" });
-  let payload = { features: [] };
-  try {
-    const response = await fetch(`${GEOCODER_URL}?${params}`, { signal: searchController.signal, referrerPolicy: "no-referrer", credentials: "omit" });
-    payload = await response.json();
-  } catch (error) {
-    if (error.name === "AbortError" || !stops.length) throw error;
-  }
-  const aliases = { Adresse: "address", nom_de_rue: "street", Rue: "street", Commune: "locality", commune: "locality", localite: "locality", "Localité": "locality" };
-  const addresses = (Array.isArray(payload?.features) ? payload.features : [])
-    .map((feature) => {
-      const coordinates = core.featureCentre(feature);
-      if (!coordinates) return null;
-      const [lon, lat] = coordinates;
-      const name = feature.properties?.layer_name || "";
-      const layer = Object.hasOwn(aliases, name) ? aliases[name] : name;
-      const known = ["address", "street", "locality", "lieu_dit"].includes(layer);
-      return { label: feature.properties?.label || "", context: known ? t(`layer_${layer}`) : layer, point: toWorld(lat, lon) };
-    })
-    .filter((result) => result && core.isOnLand(app.data, result.point));
-  return [...stops, ...addresses].slice(0, 7);
-}
-
-function chooseResult(result) {
-  searchResults.hidden = true;
-  searchInput.value = result.label;
-  if (!setFrom(result.point, result.label)) return;
-  const target = toScene(result.point[0], result.point[1], groundHeight(...result.point));
+/** Recentre la vue sur un lieu choisi dans la recherche s'il est hors de l'écran. */
+function reveal(point) {
+  const target = toScene(point[0], point[1], groundHeight(...point));
   target.y *= relief.scale.y;
   const offset = camera.position.clone().sub(controls.target);
   controls.target.copy(target);
   camera.position.copy(target).add(offset);
+  wake();
   requestRender();
 }
 
-function showResults(results) {
-  searchStatus.textContent = results.length ? "" : t("no_results");
-  searchResults.replaceChildren(...results.map((result) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = result.label;
-    const context = document.createElement("small");
-    context.textContent = result.context;
-    button.append(context);
-    button.addEventListener("click", () => chooseResult(result));
-    item.append(button);
-    return item;
-  }));
-  searchResults.hidden = !results.length;
+function positionItem(kind) {
+  return { label: t(kind === "from" ? "from_position" : "to_position"), context: "", position: kind };
 }
 
-searchInput.addEventListener("input", () => {
-  clearTimeout(searchTimer);
-  const seq = ++searchSeq;
-  const query = searchInput.value.trim();
-  if (query.length < 3) {
-    searchController?.abort();
-    searchResults.hidden = true;
-    searchStatus.textContent = "";
-    return;
-  }
-  searchTimer = setTimeout(async () => {
-    searchStatus.textContent = t("searching");
-    try {
-      const results = await searchAddress(query);
-      if (seq === searchSeq) showResults(results);
-    } catch (error) {
-      if (error.name !== "AbortError" && seq === searchSeq) {
-        searchResults.hidden = true;
-        searchStatus.textContent = t("search_error");
-      }
+/** Lieu choisi : « Ma position » passe par la géolocalisation, le reste est un point de la carte. */
+function chooseFor(kind) {
+  return (result) => {
+    const set = kind === "from" ? setFrom : setTo;
+    if (result.position) {
+      search.locate(t, (lat, lon) => {
+        const point = toWorld(lat, lon);
+        if (!set(point, t("my_position"))) toast(t(`position_outside_${CITY.areaKey}`));
+        else reveal(point);
+      }, toast);
+      return;
     }
-  }, 250);
-});
+    if (set(result.point, result.label)) reveal(result.point);
+  };
+}
 
-$("searchForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearTimeout(searchTimer);
-  const seq = ++searchSeq;
-  const query = searchInput.value.trim();
-  if (query.length < 3) return;
-  try {
-    const results = await searchAddress(query);
-    if (seq !== searchSeq) return;
-    if (results.length) chooseResult(results[0]);
-    else toast(t(`address_outside_${CITY.areaKey}`));
-  } catch (error) {
-    if (error.name !== "AbortError") toast(t("search_error"));
-  }
-});
+const fieldOptions = {
+  status: searchStatus,
+  t,
+  places: (query) => search.railStops(app.data, query, (station) => t("station_context", {lines: station.routes
+    .filter((id) => app.data.routeInfo[id]?.rail).map((id) => routeLabel(id)).join(", ")})),
+  geocode: (lat, lon) => toWorld(lat, lon),
+  onLand: (point) => core.isOnLand(app.data, point),
+};
+const fromField = search.placeField({ ...fieldOptions, input: $("fromInput"), list: $("fromResults"),
+  extras: () => [positionItem("from")], choose: chooseFor("from") });
+// Arrivée : la durée depuis le départ s'affiche à côté de chaque lieu proposé.
+const toField = search.placeField({ ...fieldOptions, input: $("toInput"), list: $("toResults"),
+  extras: () => [positionItem("to")], choose: chooseFor("to"),
+  detail: (result) => (app.solution ? formatMinutes(app.model.travelTo(app.solution, result.point).minutes) : null),
+  cleared: () => app.to && removeTo() });
 
-document.addEventListener("click", (event) => {
-  if (!$("searchForm").contains(event.target)) searchResults.hidden = true;
-});
+$("searchForm").addEventListener("submit", (event) => event.preventDefault());
+$("swapFields").addEventListener("click", () => swapTrip());
 
 // --- Démarrage ----------------------------------------------------------------------------
 

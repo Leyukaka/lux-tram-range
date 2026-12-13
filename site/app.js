@@ -1,7 +1,8 @@
 import { decode } from "./data-format.mjs";
 import { createModel, hypot } from "./solver.mjs";
 import * as core from "./map-core.mjs";
-import { HEAT_UPSAMPLE, clamp, normalize, featureCentre } from "./map-core.mjs";
+import { HEAT_UPSAMPLE, clamp, normalize } from "./map-core.mjs";
+import * as search from "./search.mjs";
 // Carte des temps de trajet en transports en commun (tram.camilleroux.com).
 // La ville affichée est décrite par le bloc JSON #city-config de la page.
 // Luxembourg transport travel times.
@@ -13,7 +14,6 @@ function t(key, vars = {}) {
 }
 const CITY = JSON.parse(document.getElementById("city-config").textContent);
 const DATA_URL = new URL(`./data/${CITY.slug}.json?v=${CITY.dataVersion}`, import.meta.url);
-const GEOCODER_URL = "https://map.geoportail.lu/fulltextsearch";
 
 const DEFAULT_FROM = CITY.defaultFrom;
 const MODE_LABELS = Object.fromEntries(["train", "tram", "metro", "rer", "funicular", "cable", "ferry", "busway", "bus"].map(mode => [mode, t(`mode_${mode}`)]));
@@ -591,6 +591,8 @@ function setHeatFrom(source) {
 
 function updatePanel() {
   $("tripFrom").textContent = app.from?.label ?? t("empty");
+  fromField?.set(app.from?.label);
+  toField?.set(app.to?.label);
   const result = $("tripResult");
   if (!app.to || !app.solution) {
     app.itinerary = null;
@@ -953,7 +955,7 @@ $("maxRange").addEventListener("input", (event) => {
   syncUrl();
 });
 
-$("swap").addEventListener("click", () => {
+function swapTrip() {
   if (!app.to) {
     toast(t("place_arrival"));
     return;
@@ -961,7 +963,8 @@ $("swap").addEventListener("click", () => {
   [app.from, app.to] = [app.to, app.from];
   setHeatFrom("from");
   syncUrl();
-});
+}
+$("swap").addEventListener("click", swapTrip);
 
 $("removeTo").addEventListener("click", removeTo);
 $("heatFrom").addEventListener("click", (event) => {
@@ -973,23 +976,9 @@ $("heatFrom").addEventListener("click", (event) => {
 });
 
 $("locate").addEventListener("click", () => {
-  if (!navigator.geolocation) {
-    toast(t("geolocation_unavailable"));
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => {
-      if (!setFrom(toWorld(coords.latitude, coords.longitude), t("my_position"))) toast(t(`position_outside_${CITY.areaKey}`));
-    },
-    (error) =>
-      toast(
-        error.code === error.PERMISSION_DENIED
-          ? t("position_denied")
-          : t("position_error"),
-      ),
-    // Sans délai maximal, certains navigateurs intégrés (X, Reddit…) n'appellent jamais aucun des deux rappels.
-    { timeout: 10000, maximumAge: 60000 },
-  );
+  search.locate(t, (lat, lon) => {
+    if (!setFrom(toWorld(lat, lon), t("my_position"))) toast(t(`position_outside_${CITY.areaKey}`));
+  }, toast);
 });
 
 $("share").addEventListener("click", async () => {
@@ -1010,133 +999,57 @@ $("share").addEventListener("click", async () => {
   }
 });
 
-// --- Recherche d'adresse (Geoportail Luxembourg) ----------------------------
-
-const searchInput = $("searchInput");
-const searchResults = $("searchResults");
-let searchTimer = null;
-let searchController = null;
-let searchSeq = 0; // chaque saisie ou validation périme les réponses précédentes
-
-/** Arrêts de tram dont le nom contient tous les mots tapés. */
-function searchStops(query) {
-  const words = normalize(query).split(" ");
-  return app.data.stations
-    .filter((station) => station.rail && words.every((word) => normalize(station.name).includes(word)))
-    .slice(0, 3)
-    .map((station) => ({
-      label: station.name,
-      context: t("station_context", {lines: station.routes
-        .filter((id) => app.data.routeInfo[id]?.rail)
-        .map((id) => routeLabel(id))
-        .join(", ")}),
-      point: station.point,
-    }));
-}
-
-async function searchAddress(query) {
-  const stops = searchStops(query);
-  searchController?.abort();
-  searchController = new AbortController();
-  const params = new URLSearchParams({ query, limit: "6" });
-  let payload = { features: [] };
-  try {
-    const response = await fetch(`${GEOCODER_URL}?${params}`, { signal: searchController.signal, referrerPolicy: "no-referrer", credentials: "omit" });
-    payload = await response.json();
-  } catch (error) {
-    if (error.name === "AbortError" || !stops.length) throw error;
-  }
-  const addresses = (Array.isArray(payload?.features) ? payload.features : [])
-    .map((feature) => {
-      const coordinates = featureCentre(feature);
-      if (!coordinates) return null;
-      const [lon, lat] = coordinates;
-      // geoportail.lu mêle des noms de couches anglais et français (« nom_de_rue », « Commune »).
-      const aliases = { Adresse: "address", nom_de_rue: "street", Rue: "street", Commune: "locality", commune: "locality", localite: "locality", "Localité": "locality" };
-      const name = feature.properties?.layer_name || "";
-      const layer = Object.hasOwn(aliases, name) ? aliases[name] : name;
-      const known = ["address", "street", "locality", "lieu_dit"].includes(layer);
-      return { label: feature.properties?.label || "", context: known ? t(`layer_${layer}`) : layer, point: toWorld(lat, lon) };
-    })
-    .filter((result) => result && isOnLand(result.point));
-  return [...stops, ...addresses].slice(0, 7);
-}
+// --- Recherche de lieux : départ et arrivée (site/search.mjs) ----------------
 
 const searchStatus = $("searchStatus");
 
-function showResults(results) {
-  searchStatus.textContent = results.length ? "" : t("no_results");
-  searchResults.replaceChildren(
-    ...results.map((result) => {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = result.label;
-      const context = document.createElement("small");
-      context.textContent = result.context;
-      button.append(context);
-      button.addEventListener("click", () => chooseResult(result));
-      item.append(button);
-      return item;
-    }),
-  );
-  searchResults.hidden = !results.length;
-}
-
-function chooseResult(result) {
-  searchResults.hidden = true;
-  searchInput.value = result.label;
-  setFrom(result.point, result.label);
-  const [sx, sy] = project(result.point);
+/** Recentre la vue sur un lieu choisi dans la recherche s'il est hors de l'écran. */
+function reveal(point) {
+  const [sx, sy] = project(point);
   if (sx < 0 || sy < 0 || sx > app.size.width || sy > app.size.height) {
-    [app.view.cx, app.view.cy] = result.point;
+    [app.view.cx, app.view.cy] = point;
     requestRender();
   }
 }
 
-searchInput.addEventListener("input", () => {
-  clearTimeout(searchTimer);
-  const seq = ++searchSeq;
-  const query = searchInput.value.trim();
-  if (query.length < 3) {
-    searchController?.abort();
-    searchResults.hidden = true;
-    searchStatus.textContent = "";
-    return;
-  }
-  searchTimer = setTimeout(async () => {
-    searchStatus.textContent = t("searching");
-    try {
-      const results = await searchAddress(query);
-      if (seq === searchSeq) showResults(results);
-    } catch (error) {
-      if (error.name !== "AbortError" && seq === searchSeq) {
-        searchResults.hidden = true;
-        searchStatus.textContent = t("search_error");
-      }
+function positionItem(kind) {
+  return { label: t(kind === "from" ? "from_position" : "to_position"), context: "", position: kind };
+}
+
+/** Lieu choisi : « Ma position » passe par la géolocalisation, le reste est un point de la carte. */
+function chooseFor(kind) {
+  return (result) => {
+    const set = kind === "from" ? setFrom : setTo;
+    if (result.position) {
+      search.locate(t, (lat, lon) => {
+        const point = toWorld(lat, lon);
+        if (!set(point, t("my_position"))) toast(t(`position_outside_${CITY.areaKey}`));
+        else reveal(point);
+      }, toast);
+      return;
     }
-  }, 250);
-});
+    if (set(result.point, result.label)) reveal(result.point);
+  };
+}
 
-$("searchForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearTimeout(searchTimer);
-  const seq = ++searchSeq;
-  const query = searchInput.value.trim();
-  if (query.length < 3) return;
-  try {
-    const results = await searchAddress(query);
-    if (seq !== searchSeq) return;
-    if (results.length) chooseResult(results[0]);
-    else toast(t(`address_outside_${CITY.areaKey}`));
-  } catch (error) {
-    if (error.name !== "AbortError") toast(t("search_error"));
-  }
-});
+const fieldOptions = {
+  status: searchStatus,
+  t,
+  places: (query) => search.railStops(app.data, query, (station) => t("station_context", {lines: station.routes
+    .filter((id) => app.data.routeInfo[id]?.rail).map((id) => routeLabel(id)).join(", ")})),
+  geocode: (lat, lon) => toWorld(lat, lon),
+  onLand: (point) => isOnLand(point),
+};
+const fromField = search.placeField({ ...fieldOptions, input: $("fromInput"), list: $("fromResults"),
+  extras: () => [positionItem("from")], choose: chooseFor("from") });
+// Arrivée : la durée depuis le départ s'affiche à côté de chaque lieu proposé.
+const toField = search.placeField({ ...fieldOptions, input: $("toInput"), list: $("toResults"),
+  extras: () => [positionItem("to")], choose: chooseFor("to"),
+  detail: (result) => (app.solution ? formatMinutes(app.model.travelTo(app.solution, result.point).minutes) : null),
+  cleared: () => app.to && removeTo() });
 
-document.addEventListener("click", (event) => {
-  if (!$("searchForm").contains(event.target)) searchResults.hidden = true;
-});
+$("searchForm").addEventListener("submit", (event) => event.preventDefault());
+$("swapFields").addEventListener("click", () => swapTrip());
 
 // --- Démarrage ----------------------------------------------------------------
 

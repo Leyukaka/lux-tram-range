@@ -142,5 +142,9 @@
   "relief_auto": "Auto",
   "help_3d": "Click: arrival · drag a point: move the departure or arrival · drag: move · right click or two fingers: turn · wheel or pinch: zoom",
   "show_up_to": "Show up to",
-  "isolate_line": "Show only line {name} (display only, the computation does not change)"
+  "isolate_line": "Show only line {name} (display only, the computation does not change)",
+  "arrival_address": "Arrival address",
+  "arrival_placeholder": "Arrive at (address, stop…)",
+  "from_position": "Leave from my position",
+  "to_position": "Arrive at my position"
 }

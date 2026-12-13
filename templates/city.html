@@ -1,11 +1,22 @@
       <section class="hero">
         <h1>${headline}</h1>
         <p class="lede">${description}</p>
-        <form id="searchForm" class="search" role="search" autocomplete="off">
-          <label class="visually-hidden" for="searchInput">${departure_address}</label>
-          <input id="searchInput" type="search" placeholder="${search_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
-          <button type="submit" class="button primary" disabled data-needs-data>${start_here}</button>
-          <ul id="searchResults" class="search-results" hidden></ul>
+        <form id="searchForm" class="trip-search" role="search" autocomplete="off">
+          <div class="trip-fields">
+            <div class="trip-field">
+              <span class="field-mark from" aria-hidden="true"></span>
+              <label class="visually-hidden" for="fromInput">${departure_address}</label>
+              <input id="fromInput" type="search" placeholder="${search_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+              <ul id="fromResults" class="search-results" hidden></ul>
+            </div>
+            <div class="trip-field">
+              <span class="field-mark to" aria-hidden="true"></span>
+              <label class="visually-hidden" for="toInput">${arrival_address}</label>
+              <input id="toInput" type="search" placeholder="${arrival_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+              <ul id="toResults" class="search-results" hidden></ul>
+            </div>
+          </div>
+          <button id="swapFields" type="button" class="icon-button swap-fields" aria-label="${swap}" title="${swap}" disabled data-needs-data>⇅</button>
           <p id="searchStatus" class="trip-hint" role="status" aria-live="polite"></p>
         </form>
         <ol class="steps"><li>${step_one}</li><li>${step_two}</li><li>${step_three}</li></ol>

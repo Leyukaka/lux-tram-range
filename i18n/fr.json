@@ -142,5 +142,9 @@
   "relief_auto": "Auto",
   "help_3d": "Clic : arrivée · glisser un point : déplacer le départ ou l'arrivée · glisser : déplacer · clic droit ou deux doigts : tourner · molette ou pincer : zoomer",
   "show_up_to": "Afficher jusqu'à",
-  "isolate_line": "Afficher seulement la ligne {name} (affichage seul, le calcul ne change pas)"
+  "isolate_line": "Afficher seulement la ligne {name} (affichage seul, le calcul ne change pas)",
+  "arrival_address": "Adresse d'arrivée",
+  "arrival_placeholder": "Arriver à (adresse, arrêt…)",
+  "from_position": "Partir de ma position",
+  "to_position": "Arriver à ma position"
 }

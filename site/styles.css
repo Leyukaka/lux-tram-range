@@ -404,6 +404,103 @@ h1 {
   color: var(--muted);
 }
 
+/* Recherche à deux champs, départ et arrivée (inspirée des planificateurs de trajet). */
+.trip-search {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, 100%);
+  margin-top: 26px;
+}
+
+.trip-fields {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.trip-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.trip-field + .trip-field {
+  border-top: 1px solid var(--line);
+}
+
+.trip-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px 12px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.trip-field input:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.field-mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: 14px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.field-mark.from {
+  background: #3aa70b;
+}
+
+.field-mark.to {
+  background: #111;
+}
+
+.swap-fields {
+  flex: none;
+  font-size: 1.1rem;
+}
+
+.trip-search .trip-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.trip-search .trip-hint:empty {
+  display: none;
+}
+
+.search-results button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.result-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-minutes {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
 /* --- Buttons ------------------------------------------------------------ */
 
 .button {
