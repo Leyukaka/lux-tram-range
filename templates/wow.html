@@ -1,0 +1,101 @@
+    <div class="sheet">
+      <header class="masthead">
+        <p class="kicker"><a href="${path_home}" data-keep-state>${site_title}</a><span>${wow_kicker}</span></p>
+        <h1>${wow_title}</h1>
+        <p class="standfirst">${wow_standfirst} <span class="more">${wow_standfirst_more}</span></p>
+      </header>
+
+      <main id="stage" class="figure" aria-label="${wow_figure_label}" aria-busy="true">
+        <canvas id="scene" tabindex="0" aria-label="${wow_figure_label}"></canvas>
+        <div id="labels" class="labels" aria-hidden="true"></div>
+        <noscript><p class="fallback">${noscript}</p></noscript>
+        <div id="fallback" class="fallback" hidden>
+          <p id="fallbackText"></p>
+          <a href="${path_2d}" data-keep-state>${open_2d}</a>
+        </div>
+        <p class="loading">${wow_loading}</p>
+        <div class="figure-tools">
+          <div id="poseMode" class="segmented" role="group" aria-label="${wow_pose_label}">
+            <span>${wow_pose_label}</span>
+            <button type="button" data-pose="to" aria-pressed="true">${arrival}</button>
+            <button type="button" data-pose="from" aria-pressed="false">${departure}</button>
+          </div>
+          <button id="viewToggle" type="button" class="tool" aria-pressed="true">${wow_view_plan}</button>
+          <button id="replay" type="button" class="tool">${wow_replay}</button>
+        </div>
+        <p class="figure-hint">${wow_hint}</p>
+        <div id="toast" class="toast" role="status" hidden></div>
+      </main>
+
+      <div class="column">
+        <form id="searchForm" class="places" role="search" autocomplete="off">
+          <div class="place">
+            <label for="fromInput"><span class="mark from" aria-hidden="true"></span>${departure}</label>
+            <input id="fromInput" type="search" placeholder="${search_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+            <ul id="fromResults" class="results" hidden></ul>
+          </div>
+          <button id="swapFields" type="button" class="swap" aria-label="${swap}" title="${swap}" disabled data-needs-data>⇅</button>
+          <div class="place">
+            <label for="toInput"><span class="mark to" aria-hidden="true"></span>${arrival}</label>
+            <input id="toInput" type="search" placeholder="${arrival_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+            <ul id="toResults" class="results" hidden></ul>
+          </div>
+          <p id="searchStatus" class="status" role="status" aria-live="polite"></p>
+        </form>
+
+        <section class="budget" aria-labelledby="budgetTitle">
+          <h2 id="budgetTitle" class="eyebrow">${wow_budget}</h2>
+          <div class="budget-row">
+            <p class="figure-number"><output id="budgetValue" for="budgetRange">45</output><span>min</span></p>
+            <p class="reach"><strong id="reachShare"></strong> ${wow_reach_share}<br /><span id="reachText"></span></p>
+          </div>
+          <input id="budgetRange" type="range" min="10" max="120" step="5" value="45" aria-labelledby="budgetTitle" />
+          <div class="range-scale" aria-hidden="true"><span>10</span><span>30</span><span>60</span><span>90</span><span>120</span></div>
+          <label class="check"><input id="busToggle" type="checkbox" checked /> ${wow_with_bus}</label>
+        </section>
+
+        <section id="trip" class="trip" aria-live="polite" hidden>
+          <div class="trip-head">
+            <h2 class="eyebrow">${wow_trip}</h2>
+            <button id="removeTo" type="button" class="link">${remove}</button>
+          </div>
+          <p id="tripTo" class="trip-to"></p>
+          <p class="trip-time"><strong id="tripMinutes"></strong><span id="tripSplit"></span></p>
+          <svg id="tripChart" class="chart" viewBox="0 0 320 152" role="img" aria-label="${wow_chart_label}"></svg>
+          <p class="caption">${wow_chart_caption}</p>
+          <ol id="tripSteps" class="steps"></ol>
+        </section>
+        <p id="tripEmpty" class="trip-empty">${wow_trip_empty}</p>
+
+        <section class="key" aria-labelledby="keyTitle">
+          <h2 id="keyTitle" class="eyebrow">${wow_key}</h2>
+          <svg class="key-figure" viewBox="0 0 320 150" role="img" aria-label="${wow_key_label}">
+            <line class="axis" x1="24" y1="128" x2="306" y2="128" />
+            <line class="axis" x1="24" y1="128" x2="24" y2="10" />
+            <text class="tick" x="306" y="143" text-anchor="end">${wow_key_distance}</text>
+            <text class="tick" x="30" y="16">${wow_key_time}</text>
+            <line class="leg ride rail" x1="24" y1="128" x2="300" y2="98" />
+            <text class="name" x="300" y="90" text-anchor="end">${mode_train}</text>
+            <line class="leg ride bus" x1="24" y1="128" x2="128" y2="88" />
+            <line class="leg wait" x1="128" y1="88" x2="128" y2="54" />
+            <line class="leg ride bus" x1="128" y1="54" x2="222" y2="18" />
+            <text class="name" x="228" y="24">${mode_bus}</text>
+            <text class="name wait" x="134" y="74">${wow_key_wait}</text>
+            <line class="leg walk" x1="24" y1="128" x2="58" y2="44" />
+            <text class="name" x="64" y="44">${walk}</text>
+          </svg>
+          <ul class="key-list">
+            <li><span class="swatch lit" aria-hidden="true"></span>${wow_key_lit}</li>
+            <li><span class="swatch veil" aria-hidden="true"></span>${wow_key_veil}</li>
+            <li><span class="swatch curve" aria-hidden="true"></span>${wow_key_curve}</li>
+            <li><span class="swatch shadow" aria-hidden="true"></span>${wow_key_shadow}</li>
+          </ul>
+        </section>
+
+        <footer class="colophon">
+          <p>${wow_method}</p>
+          <p><a href="${path_2d}" data-keep-state>${view_2d}</a> · <a href="${path_legal}">${legal_title}</a> · <span class="languages">${language_links}</span></p>
+          <p>${credits}</p>
+        </footer>
+      </div>
+    </div>

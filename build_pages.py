@@ -106,6 +106,23 @@ def render_3d(city, lang):
     )
     return render(lang, city['path'] + '3d/', texts['title_3d'].format(name=city['name']), body, config, script='app3d.js', noindex=True)
 
+def render_wow(city, lang):
+    """Trial page /wow/: the train graph in relief. Its own shell, stylesheet and texts (i18n/wow/); kept out of the index."""
+    texts = {**translations(lang), **json.loads((ROOT / 'i18n/wow/fr.json').read_text(encoding='utf-8')), **json.loads((ROOT / f'i18n/wow/{lang}.json').read_text(encoding='utf-8'))}
+    fallback = {**translations('fr'), **json.loads((ROOT / 'i18n/wow/fr.json').read_text(encoding='utf-8'))}
+    page = city['path'] + 'wow/'
+    values = {key: esc(value) for key, value in texts.items()}
+    switch = ' '.join(f'<a data-language href="{path_for(code, page)}" lang="{code}" hreflang="{code}"{' aria-current="page"' if code == lang else ''}>{code.upper()}</a>' for code in LANGUAGES)
+    values.update(credits=texts['credits'], search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_home=path_for(lang, city['path']), path_2d=path_for(lang, city['path']), path_legal=path_for(lang, 'mentions-legales/'), language_links=switch)
+    body = Template((ROOT / 'templates/wow.html').read_text(encoding='utf-8')).substitute(values)
+    data = SITE / 'data'
+    config = {key: city[key] for key in ('slug', 'name', 'defaultFrom') if key in city}
+    config.update(dataVersion=short_hash(data / f'{city["slug"]}.json'), terrainVersions={name: short_hash(data / 'terrain' / f'{city["slug"]}-{name}.json') for name in ('country', 'city')})
+    as_json = lambda value: json.dumps(value, ensure_ascii=False).replace('</', '<\\/')
+    head = f'<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(texts["wow_page_title"])}</title><meta name="description" content="{esc(texts["wow_standfirst"])}"><meta name="robots" content="noindex"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/wow.css?v={short_hash(SITE / "wow.css")}">'
+    scripts = f'<script id="i18n" type="application/json">{as_json({"fallback": fallback, "messages": texts})}</script><script id="city-config" type="application/json">{as_json(config)}</script><script type="module" src="/wow.js?v={short_hash(SITE / "wow.js")}"></script><script src="/lang.js?v={short_hash(SITE / "lang.js")}"></script>'
+    return f'<!doctype html><html lang="{lang}"><head>{head}</head><body class="wow">{body}{scripts}</body></html>'
+
 def main():
     cities = load_cities()
     urls = []
@@ -115,6 +132,7 @@ def main():
         for city in cities:
             pages[city['path']] = render_city(city, cities, lang)
         trials = {city['path'] + '3d/': render_3d(city, lang) for city in cities if (SITE / 'data' / f'{city["slug"]}-lines.json').exists()}
+        trials.update({city['path'] + 'wow/': render_wow(city, lang) for city in cities if (SITE / 'data' / 'terrain' / f'{city["slug"]}-country.json').exists()})
         for page, content in {**pages, **trials}.items():
             output = SITE / path_for(lang, page).lstrip('/') / 'index.html'
             output.parent.mkdir(parents=True, exist_ok=True)
