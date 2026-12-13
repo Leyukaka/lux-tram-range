@@ -299,6 +299,7 @@ const GROUND_FRAGMENT = /* glsl */ `
   uniform float uDash; // mètres : période des tirets de la courbe voiture
   uniform vec3 uOutside;
   uniform vec3 uBands[8]; // teinte de chaque quart d'heure, en rapport au papier
+  uniform vec3 uWash[8]; // couleur de chaque quart d'heure, posée en voile léger sur la photo
   uniform vec3 uVeil;
   uniform vec3 uLine;
   uniform vec3 uCar;
@@ -324,6 +325,9 @@ const GROUND_FRAGMENT = /* glsl */ `
     vec3 far = mix(vec3(grey), base, 0.35) * uVeil;
     if (uPhoto > 0.5) {
       lit = mix(vec3(grey), base, uPhotoTone.x) * uPhotoTone.y;
+      vec3 wash = uWash[0];
+      for (int i = 1; i < 8; i += 1) if (float(i) <= band) wash = uWash[i];
+      lit = mix(lit, wash * (0.35 + 0.9 * grey), 0.38);
       far = mix(vec3(grey), base, uPhotoTone.z) * uPhotoTone.w;
     }
     vec3 color = mix(far, lit, inside);
@@ -356,6 +360,7 @@ export function groundUniforms() {
   return {
     uOutside: { value: new THREE.Color() },
     uBands: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
+    uWash: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
     uVeil: { value: new THREE.Color() },
     uLine: { value: new THREE.Color() },
     uCar: { value: new THREE.Color() },

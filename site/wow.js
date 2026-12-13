@@ -364,6 +364,26 @@ function sceneTheme() {
 }
 
 let paintedFor = null;
+
+// Les couleurs des quarts d'heure telles qu'on les voit : planche du thème, ou voile clair sur la photo.
+const bandColors = () => (app.photo ? THEMES.light.bands : THEMES[app.theme].bands);
+
+// Sous le curseur du budget : un pavé de couleur par quart d'heure, éteint au-delà du budget.
+function paintBudgetBands() {
+  const colors = bandColors();
+  const cells = [];
+  for (let start = 0; start < 120; start += 15) {
+    const from = Math.max(start, 10);
+    const cell = document.createElement("span");
+    cell.style.left = `calc(9px + (100% - 18px) * ${(from - 10) / 110})`;
+    cell.style.width = `calc((100% - 18px) * ${(start + 15 - from) / 110} - 2px)`;
+    cell.style.background = colors[start / 15];
+    cell.classList.toggle("off", start >= app.budget);
+    cells.push(cell);
+  }
+  $("budgetBands").replaceChildren(...cells);
+}
+
 function applyTheme() {
   const theme = sceneTheme();
   document.documentElement.dataset.theme = app.theme;
@@ -372,7 +392,6 @@ function applyTheme() {
   $("themeToggle").textContent = t(app.theme === "dark" ? "wow_theme_light" : "wow_theme_dark");
   for (const button of $("groundMode").querySelectorAll("button")) button.setAttribute("aria-pressed", String((button.dataset.ground === "photo") === app.photo));
   $("photoCredit").hidden = !app.photo;
-  $("bandKey").hidden = app.photo;
   STROKE_NAMES.forEach((name, index) => PALETTE[index].set(theme.strokes[name]));
   const paper = new THREE.Color(theme.paper);
   theme.bands.forEach((hex, index) => {
@@ -385,7 +404,9 @@ function applyTheme() {
   ground.uCar.value.set(theme.strokes.car);
   // Photo : pleines couleurs à portée, assombrie et à demi désaturée au-delà. Un peu retenue la nuit.
   ground.uPhotoTone.value.set(1, app.theme === "dark" ? 0.9 : 1.08, 0.45, app.theme === "dark" ? 0.4 : 0.5);
-  $("bandKey").replaceChildren(...THEMES[app.theme].bands.slice(0, 7).map((hex, index) => {
+  THEMES.light.bands.forEach((hex, index) => ground.uWash.value[index].set(hex));
+  paintBudgetBands();
+  $("bandKey").replaceChildren(...bandColors().slice(0, 7).map((hex, index) => {
     const swatch = document.createElement("span");
     swatch.style.borderTopColor = hex;
     swatch.textContent = String(index * 15);
@@ -966,7 +987,7 @@ function syncUrl() {
   if (!app.modes.rail) params.set("rail", "0");
   if (app.modes.car) params.set("car", "1");
   if (app.budget !== DEFAULT_BUDGET) params.set("max", String(app.budget));
-  if (app.photo) params.set("fond", "photo");
+  if (!app.photo) params.set("fond", "relief");
   if (app.themeChosen) params.set("theme", app.theme);
   const query = params.toString().replaceAll("%2C", ",");
   history.replaceState(null, "", query ? `?${query}` : location.pathname);
@@ -982,6 +1003,7 @@ async function restoreFromUrl() {
   const max = Number(params.get("max"));
   if (max >= 10 && max <= 120 && max % 5 === 0) app.budget = max;
   $("budgetRange").value = String(app.budget);
+  paintBudgetBands();
   const from = parsePair(params.get("from"));
   if (!from || !setFrom(from)) setFrom(toWorld(CITY.defaultFrom.lat, CITY.defaultFrom.lon), CITY.defaultFrom.label);
   const to = parsePair(params.get("to"));
@@ -990,7 +1012,7 @@ async function restoreFromUrl() {
     $("carToggle").checked = true;
     setMode("car", true);
   }
-  if (params.get("fond") === "photo") await showPhoto(true);
+  if (params.get("fond") !== "relief") await showPhoto(true);
 }
 
 // --- Gestes ---------------------------------------------------------------------------------
@@ -1076,6 +1098,7 @@ labelLayer.addEventListener("pointercancel", endDrag);
 
 $("budgetRange").addEventListener("input", (event) => {
   app.budget = Number(event.target.value);
+  paintBudgetBands();
   animations.delete("grow");
   app.shown = app.budget;
   updateReach();

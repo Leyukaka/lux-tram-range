@@ -1,6 +1,20 @@
     <div class="sheet">
       <header class="masthead">
         <p class="kicker"><a href="${path_home}" data-keep-state>${site_title}</a><span><a href="${path_2d}" data-keep-state>${wow_old_version}</a></span><button id="themeToggle" type="button" class="link theme-toggle" aria-label="${wow_theme_label}">${wow_theme_dark}</button></p>
+        <form id="searchForm" class="places" role="search" autocomplete="off">
+          <div class="place">
+            <label for="fromInput"><span class="mark from" aria-hidden="true"></span>${departure}</label>
+            <input id="fromInput" type="search" placeholder="${search_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+            <ul id="fromResults" class="results" hidden></ul>
+          </div>
+          <button id="swapFields" type="button" class="swap" aria-label="${swap}" title="${swap}" disabled data-needs-data>⇅</button>
+          <div class="place">
+            <label for="toInput"><span class="mark to" aria-hidden="true"></span>${arrival}</label>
+            <input id="toInput" type="search" placeholder="${arrival_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
+            <ul id="toResults" class="results" hidden></ul>
+          </div>
+          <p id="searchStatus" class="status" role="status" aria-live="polite"></p>
+        </form>
         <h1>${wow_title}</h1>
         <p class="standfirst">${wow_standfirst} <span class="more">${wow_standfirst_more}</span></p>
         <aside class="guide" aria-labelledby="guideTitle">
@@ -48,21 +62,6 @@
       </main>
 
       <div class="column">
-        <form id="searchForm" class="places" role="search" autocomplete="off">
-          <div class="place">
-            <label for="fromInput"><span class="mark from" aria-hidden="true"></span>${departure}</label>
-            <input id="fromInput" type="search" placeholder="${search_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
-            <ul id="fromResults" class="results" hidden></ul>
-          </div>
-          <button id="swapFields" type="button" class="swap" aria-label="${swap}" title="${swap}" disabled data-needs-data>⇅</button>
-          <div class="place">
-            <label for="toInput"><span class="mark to" aria-hidden="true"></span>${arrival}</label>
-            <input id="toInput" type="search" placeholder="${arrival_placeholder}" aria-describedby="searchStatus" disabled data-needs-data />
-            <ul id="toResults" class="results" hidden></ul>
-          </div>
-          <p id="searchStatus" class="status" role="status" aria-live="polite"></p>
-        </form>
-
         <section class="budget" aria-labelledby="budgetTitle">
           <h2 id="budgetTitle" class="eyebrow">${wow_budget}</h2>
           <div class="budget-row">
@@ -71,6 +70,7 @@
           </div>
           <input id="budgetRange" type="range" min="10" max="120" step="5" value="45" aria-labelledby="budgetTitle" />
           <div class="range-scale" aria-hidden="true"><span>10</span><span>30</span><span>60</span><span>90</span><span>120</span></div>
+          <div id="budgetBands" class="budget-bands" aria-hidden="true"></div>
           <p class="reach car-reach" id="carReach" hidden></p>
         </section>
 
