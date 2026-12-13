@@ -36,6 +36,8 @@ def contrast_text(color):
     luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     return '#111' if (luminance + 0.05) / (0.0056 + 0.05) >= 1.05 / (luminance + 0.05) else '#fff'
 
+CLASSIC = 'classique/'  # the previous 2D map, kept one click away from the home page
+
 def path_for(lang, page=''):
     return '/' + (lang + '/' if lang != 'fr' else '') + page
 
@@ -84,17 +86,17 @@ def render_city(city, cities, lang):
     items = ''.join(f'<a class="city-item" data-name="{esc(other["name"])}" href="{path_for(lang, other["path"])}">{esc(other["name"])}</a>' for other in cities)
     others = ''.join(f'<a href="{path_for(lang, other["path"])}">{esc(other["name"])}</a>' for other in cities if other['slug'] != city['slug'])
     values = {key: esc(value) for key, value in texts.items()}
-    values.update(name=esc(city['name']), headline=esc(texts['map_title'].format(name=city['name'])), city_items=items, search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), stat_tiles=tiles, line_rows=''.join(rows), faq_html=faq(texts, sources), other_maps=others, stats_title=esc(texts['stats_title'].format(name=city['name'])), network=esc(city['network']))
+    values.update(name=esc(city['name']), headline=esc(texts['map_title'].format(name=city['name'])), city_items=items, search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), stat_tiles=tiles, line_rows=''.join(rows), faq_html=faq(texts, sources), other_maps=others, stats_title=esc(texts['stats_title'].format(name=city['name'])), network=esc(city['network']), path_3d=path_for(lang, city['path'] + '3d/'))
     body = Template((ROOT / 'templates/city.html').read_text(encoding='utf-8')).substitute(values)
     config = {key: city[key] for key in ('slug', 'name', 'defaultFrom', 'areaKey', 'defaultMax', 'scaleMax') if key in city}
     config.update(dataVersion=short_hash(SITE / 'data' / f'{city["slug"]}.json'), railNoun=texts['rail_noun'], railStations=texts['rail_stations'], busNoun=texts['mode_bus'])
-    return render(lang, city['path'], texts['map_title'].format(name=city['name']), body, config)
+    return render(lang, city['path'] + CLASSIC, texts['map_title'].format(name=city['name']), body, config)
 
 def render_3d(city, lang):
     """Trial 3D view (R17): same data and state as the map, on the relief of the country. Kept out of the index."""
     texts = translations(lang)
     values = {key: esc(value) for key, value in texts.items()}
-    values.update(headline=esc(texts['title_3d'].format(name=city['name'])), search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_2d=path_for(lang, city['path']))
+    values.update(headline=esc(texts['title_3d'].format(name=city['name'])), search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_2d=path_for(lang, city['path'] + CLASSIC))
     body = Template((ROOT / 'templates/3d.html').read_text(encoding='utf-8')).substitute(values)
     data = SITE / 'data'
     config = {key: city[key] for key in ('slug', 'name', 'defaultFrom', 'areaKey', 'defaultMax', 'scaleMax') if key in city}
@@ -107,13 +109,13 @@ def render_3d(city, lang):
     return render(lang, city['path'] + '3d/', texts['title_3d'].format(name=city['name']), body, config, script='app3d.js', noindex=True)
 
 def render_wow(city, lang):
-    """Trial page /wow/: the train graph in relief. Its own shell, stylesheet and texts (i18n/wow/); kept out of the index."""
+    """Home page: the train graph in relief. Its own shell, stylesheet and texts (i18n/wow/)."""
     texts = {**translations(lang), **json.loads((ROOT / 'i18n/wow/fr.json').read_text(encoding='utf-8')), **json.loads((ROOT / f'i18n/wow/{lang}.json').read_text(encoding='utf-8'))}
     fallback = {**translations('fr'), **json.loads((ROOT / 'i18n/wow/fr.json').read_text(encoding='utf-8'))}
-    page = city['path'] + 'wow/'
+    page = city['path']
     values = {key: esc(value) for key, value in texts.items()}
     switch = ' '.join(f'<a data-language href="{path_for(code, page)}" lang="{code}" hreflang="{code}"{' aria-current="page"' if code == lang else ''}>{code.upper()}</a>' for code in LANGUAGES)
-    values.update(credits=texts['credits'], search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_home=path_for(lang, city['path']), path_2d=path_for(lang, city['path']), path_legal=path_for(lang, 'mentions-legales/'), language_links=switch)
+    values.update(credits=texts['credits'], search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_home=path_for(lang, city['path']), path_2d=path_for(lang, city['path'] + CLASSIC), path_3d=path_for(lang, city['path'] + '3d/'), path_legal=path_for(lang, 'mentions-legales/'), language_links=switch)
     body = Template((ROOT / 'templates/wow.html').read_text(encoding='utf-8')).substitute(values)
     data = SITE / 'data'
     config = {key: city[key] for key in ('slug', 'name', 'defaultFrom') if key in city}
@@ -122,8 +124,9 @@ def render_wow(city, lang):
     for key, name in (('roadsVersion', f'{city["slug"]}-roads.json'), ('orthoVersion', f'ortho/{city["slug"]}.json')):
         if (data / name).exists():
             config[key] = short_hash(data / name)
+    alternates = ''.join(f'<link rel="alternate" hreflang="{code}" href="{esc(SITE_URL + path_for(code, page))}">' for code in LANGUAGES)
     as_json = lambda value: json.dumps(value, ensure_ascii=False).replace('</', '<\\/')
-    head = f'<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(texts["wow_page_title"])}</title><meta name="description" content="{esc(texts["wow_standfirst"])}"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/wow.css?v={short_hash(SITE / "wow.css")}">'
+    head = f'<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(texts["wow_page_title"])}</title><meta name="description" content="{esc(texts["wow_standfirst"])}"><link rel="canonical" href="{esc(SITE_URL + path_for(lang, page))}">{alternates}<meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/wow.css?v={short_hash(SITE / "wow.css")}">'
     scripts = f'<script id="i18n" type="application/json">{as_json({"fallback": fallback, "messages": texts})}</script><script id="city-config" type="application/json">{as_json(config)}</script><script type="module" src="/wow.js?v={short_hash(SITE / "wow.js")}"></script><script src="/lang.js?v={short_hash(SITE / "lang.js")}"></script>'
     return f'<!doctype html><html lang="{lang}"><head>{head}</head><body class="wow">{body}{scripts}</body></html>'
 
@@ -134,9 +137,10 @@ def main():
         texts = translations(lang)
         pages = {'mentions-legales/': render(lang, 'mentions-legales/', texts['legal_title'], f'<section class="legal-copy"><h1>{esc(texts["legal_title"])}</h1><p>{texts["legal_text"]}</p><p>{author_line(texts)}</p><p>{esc(texts["licences"])}</p></section>')}
         for city in cities:
-            pages[city['path']] = render_city(city, cities, lang)
+            pages[city['path'] + CLASSIC] = render_city(city, cities, lang)
+            if (SITE / 'data' / 'terrain' / f'{city["slug"]}-country.json').exists():
+                pages[city['path']] = render_wow(city, lang)
         trials = {city['path'] + '3d/': render_3d(city, lang) for city in cities if (SITE / 'data' / f'{city["slug"]}-lines.json').exists()}
-        trials.update({city['path'] + 'wow/': render_wow(city, lang) for city in cities if (SITE / 'data' / 'terrain' / f'{city["slug"]}-country.json').exists()})
         for page, content in {**pages, **trials}.items():
             output = SITE / path_for(lang, page).lstrip('/') / 'index.html'
             output.parent.mkdir(parents=True, exist_ok=True)

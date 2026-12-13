@@ -162,6 +162,13 @@ a {
 .kicker span {
   margin-left: auto;
   color: var(--accent);
+  white-space: nowrap;
+}
+
+.kicker span a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 h1 {
