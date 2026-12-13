@@ -1,73 +1,73 @@
 {
   "city": "Luxembourg",
-  "builtAt": "2026-11-24T23:20:05+00:00",
-  "referenceDate": "2026-11-26",
+  "builtAt": "2026-12-13T11:02:42+00:00",
+  "referenceDate": "2026-12-15",
   "serviceWindow": "7h-20h",
   "gtfs": {
     "network": "Mobilitéit (AVL, CFL, Luxtram, RGTR, TICE)",
     "dataset": "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
-    "source": "https://download.data.public.lu/resources/horaires-et-arrets-des-transport-publics-gtfs/20261120-065017/gtfs-20261119-20261212.zip",
+    "source": "https://download.data.public.lu/resources/horaires-et-arrets-des-transport-publics-gtfs/20261210-082335/gtfs-20261209-20270702.zip",
     "how": "download",
-    "fetchedAt": "2026-11-24T23:19:32+00:00",
-    "bytes": 16142942,
-    "sha256": "4a967734afba68920fb5eeccd60eec126043781ef8e04c9da55e036f09e92d09",
-    "resource": "gtfs-20261119-20261212.zip",
-    "lastModified": "2026-11-20T06:50:25.474000+00:00",
+    "fetchedAt": "2026-12-13T10:56:57+00:00",
+    "bytes": 20424000,
+    "sha256": "ea3aa1ae63157246b275a350368951255ed5788feeb0ccdd90d78a767b23a9e1",
+    "resource": "gtfs-20261209-20270702.zip",
+    "lastModified": "2026-12-10T08:23:39.953000+00:00",
     "feedInfo": null,
     "servicePeriod": [
-      "2026-11-19",
-      "2026-12-12"
+      "2026-12-09",
+      "2027-07-02"
     ]
   },
   "communes": {
     "territory": "Grand-Duché de Luxembourg",
     "source": "Overpass API: [out:json][timeout:180];area[\"ISO3166-1\"=\"LU\"][admin_level=2]->.lu;relation(area.lu)[\"boundary\"=\"administrative\"][\"admin_level\"=\"8\"];out geom;",
     "how": "download",
-    "fetchedAt": "2026-10-11T19:11:35+00:00",
-    "bytes": 9796329,
-    "sha256": "d0603c3e33cc21ae382a10bd5fe6f15592f66ed0638bd453525a98fe66a77076"
+    "fetchedAt": "2026-12-13T10:57:27+00:00",
+    "bytes": 9796844,
+    "sha256": "4cba7cf36cbf2f981859e233ceda567d32c56e89547bd5e7b2334411651e8711"
   },
   "openStreetMap": {
     "licence": "ODbL, © contributeurs OpenStreetMap",
     "osm_communes": {
       "source": "Overpass API: [out:json][timeout:180];area[\"ISO3166-1\"=\"LU\"][admin_level=2]->.lu;relation(area.lu)[\"boundary\"=\"administrative\"][\"admin_level\"=\"8\"];out geom;",
       "how": "download",
-      "fetchedAt": "2026-10-11T19:11:35+00:00",
-      "bytes": 9796329,
-      "sha256": "d0603c3e33cc21ae382a10bd5fe6f15592f66ed0638bd453525a98fe66a77076"
+      "fetchedAt": "2026-12-13T10:57:27+00:00",
+      "bytes": 9796844,
+      "sha256": "4cba7cf36cbf2f981859e233ceda567d32c56e89547bd5e7b2334411651e8711"
     },
     "osm_water_parks": {
       "source": "Overpass API: [out:json][timeout:180];(relation[\"natural\"=\"water\"](49.44,5.72,50.19,6.54);way[\"natural\"=\"water\"](49.44,5.72,50.19,6.54);relation[\"leisure\"=\"park\"](49.56,6.06,49.65,6.2);way[\"leisure\"=\"park\"](49.56,6.06,49.65,6.2););out geom;",
       "how": "download",
-      "fetchedAt": "2026-10-11T19:12:33+00:00",
-      "bytes": 6957534,
-      "sha256": "a4442a3b6cf2472c100fc982fefb9a9a966a5c82d35665554826ee16113854da"
+      "fetchedAt": "2026-12-13T10:59:10+00:00",
+      "bytes": 7058169,
+      "sha256": "793192dc37e18fcfb902bd367be7477b895e65f431687e5f0ccaf08ee530e093"
     },
     "osm_rivers": {
       "source": "Overpass API: [out:json][timeout:110];way[\"waterway\"~\"^(river|stream)$\"][\"name\"~\"^(Alzette|Pétrusse|Sûre|Moselle)( - .*)?$\"][\"tunnel\"!~\".\"](49.44,5.72,50.19,6.54);out geom;",
       "how": "download",
-      "fetchedAt": "2026-10-11T19:12:36+00:00",
-      "bytes": 219584,
-      "sha256": "9dd2aae2a8b2ddb452e28f98c5d8d1f4dccbeae5dad87996b1ca01f38a4a62e5"
+      "fetchedAt": "2026-12-13T10:59:53+00:00",
+      "bytes": 222492,
+      "sha256": "f0c496d52a1bd7f16578c4c5465642a541bca4a50cc9015a88a2a63bfec298b3"
     },
     "osm_bridges": {
       "source": "Overpass API: [out:json][timeout:110];way[\"bridge\"][\"highway\"][\"highway\"!~\"^(motorway|motorway_link|trunk|trunk_link|construction|proposed)$\"][\"foot\"!=\"no\"](49.44,5.72,50.19,6.54);out geom;",
       "how": "download",
-      "fetchedAt": "2026-10-11T19:13:11+00:00",
-      "bytes": 2253801,
-      "sha256": "7bbf8b24865a9d4f82b2c8ea68d9b3b86e90b86f0395146fe9fe9a794886b6af"
+      "fetchedAt": "2026-12-13T11:00:30+00:00",
+      "bytes": 2266310,
+      "sha256": "863f17f88c1233546d651140a6d3bd6b971276043f0664a01ab3c015f32cf47c"
     }
   },
   "railGeometry": "GTFS shapes.txt",
   "excludedRoutes": [],
   "network": {
     "lines": {
-      "bus": 680,
+      "bus": 685,
       "tram": 1,
       "train": 20,
       "funicular": 1
     },
-    "stops": 2693,
+    "stops": 2706,
     "railStations": 101
   },
   "stats": {
@@ -78,7 +78,7 @@
         "mode": "train",
         "color": "#37474F",
         "stations": 11,
-        "headway": 28.6
+        "headway": 28.5
       },
       {
         "name": "IC",
@@ -166,7 +166,7 @@
         "mode": "train",
         "color": "#37474F",
         "stations": 6,
-        "headway": 58.8
+        "headway": 57.9
       },
       {
         "name": "RE",
@@ -230,7 +230,7 @@
         "mode": "train",
         "color": "#37474F",
         "stations": 2,
-        "headway": 24.3
+        "headway": 23.9
       },
       {
         "name": "T1",
@@ -248,12 +248,12 @@
       }
     ],
     "railStations": 92,
-    "busLines": 680,
+    "busLines": 685,
     "center": "Gare Centrale",
     "within15": 16,
     "within30": 48,
     "farthestStation": "Troisvierges-Frontière",
-    "farthestMinutes": 81,
+    "farthestMinutes": 82,
     "ogTrip": {
       "name": "Cents-Hamm, Gare",
       "lat": 49.61502,

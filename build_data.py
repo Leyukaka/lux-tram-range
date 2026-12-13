@@ -19,7 +19,7 @@ import zipfile
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from cities import load_city
 
@@ -596,7 +596,7 @@ def services_by_date(calendar: Sequence[dict], calendar_dates: Sequence[dict]) -
     return {day: frozenset(services) for day, services in active.items()}
 
 
-def pick_reference_date(services: Dict[date, frozenset], trips_per_service: Counter) -> date:
+def pick_reference_date(services: Dict[date, frozenset], trips_per_service: Counter, routes_per_service: Optional[Dict[str, set]] = None) -> date:
     """A plain school-term Tuesday or Thursday: the most common set of services among those days.
 
     Picking the busiest day instead would favour holidays with works and substitution buses. Days
@@ -611,6 +611,11 @@ def pick_reference_date(services: Dict[date, frozenset], trips_per_service: Coun
     busiest = max(volume.values())
     # School holidays typically run 10-20 % fewer trips: only near-busiest days are plain term days.
     candidates = [day for day in upcoming if volume[day] >= 0.92 * busiest]
+    # Some feeds keep most trips in the holidays but run them on far fewer lines (Luxembourg, December 2026:
+    # 7 % fewer trips, 257 lines instead of 690): term days also run nearly all the lines.
+    if routes_per_service:
+        lines = {day: len(set().union(*(routes_per_service.get(service, set()) for service in services[day]))) for day in candidates}
+        candidates = [day for day in candidates if lines[day] >= 0.9 * max(lines.values())]
     signatures = Counter(services[day] for day in candidates)
     typical = signatures.most_common(1)[0][0]
     return next(day for day in candidates if services[day] == typical)
@@ -882,7 +887,10 @@ def extract_network(gtfs_path: Path, city: dict):
             for row in read_gtfs_table(archive, "trips.txt")
             if not (row.get("TAD") or "").strip() and row["route_id"] not in excluded
         ]
-        reference_date = pick_reference_date(services, Counter(row["service_id"] for row in all_trips))
+        routes_per_service: Dict[str, set] = defaultdict(set)
+        for row in all_trips:
+            routes_per_service[row["service_id"]].add(row["route_id"])
+        reference_date = pick_reference_date(services, Counter(row["service_id"] for row in all_trips), routes_per_service)
         active_services = services[reference_date]
         trips = {row["trip_id"]: row for row in all_trips if row["service_id"] in active_services}
         stop_times = read_stop_times(archive, trips)
