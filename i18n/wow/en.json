@@ -53,5 +53,10 @@
   "wow_key_bands": "On the ground, one tint per quarter of an hour from the departure (minutes):",
   "wow_key_car": "Blue dashes: how far the car goes within the same budget",
   "wow_sources": "Relief: LiDAR 2024, ACT (CC0). Roads of the car mode: © OpenStreetMap contributors (ODbL).",
-  "wow_photo_credit": "Aerial photo: official orthophoto 2023, Administration du cadastre et de la topographie (CC0)."
+  "wow_photo_credit": "Aerial photo: official orthophoto 2023, Administration du cadastre et de la topographie (CC0).",
+  "wow_guide_title": "How to use it",
+  "wow_guide_move": "<b>Drag</b> to move the map, <b>scroll</b> or <b>pinch</b> to zoom.",
+  "wow_guide_turn": "<b>Right click</b> or <b>two fingers</b> to rotate and tilt. The buttons on the right recentre or switch to the top view.",
+  "wow_guide_pick": "<b>Click a place</b>: its trip is drawn in red. <b>Drag the red dot</b> to change the departure.",
+  "wow_guide_bus": "Buses are hidden at first to keep the map readable: tick <b>Bus</b> under Modes to add them, or <b>Car</b> to compare."
 }

@@ -53,5 +53,10 @@
   "wow_key_bands": "Au sol, une teinte par quart d'heure depuis le départ (minutes) :",
   "wow_key_car": "Tirets bleus : jusqu'où va la voiture dans le même budget",
   "wow_sources": "Relief : LiDAR 2024, ACT (CC0). Routes du mode voiture : © contributeurs OpenStreetMap (ODbL).",
-  "wow_photo_credit": "Photo aérienne : orthophoto officielle 2023, Administration du cadastre et de la topographie (CC0)."
+  "wow_photo_credit": "Photo aérienne : orthophoto officielle 2023, Administration du cadastre et de la topographie (CC0).",
+  "wow_guide_title": "Mode d'emploi",
+  "wow_guide_move": "<b>Glisser</b> déplace la carte, <b>molette</b> ou <b>pincer</b> pour zoomer.",
+  "wow_guide_turn": "<b>Clic droit</b> ou <b>deux doigts</b> pour tourner et incliner. Les boutons à droite recentrent ou passent en vue de dessus.",
+  "wow_guide_pick": "<b>Cliquez un lieu</b> : son trajet se tend en rouge. <b>Glissez le point rouge</b> pour changer de départ.",
+  "wow_guide_bus": "Les bus sont masqués au départ pour garder la carte lisible : cochez <b>Bus</b> dans Modes pour les ajouter, ou <b>Voiture</b> pour comparer."
 }

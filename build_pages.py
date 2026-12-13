@@ -115,6 +115,7 @@ def render_wow(city, lang):
     page = city['path']
     values = {key: esc(value) for key, value in texts.items()}
     switch = ' '.join(f'<a data-language href="{path_for(code, page)}" lang="{code}" hreflang="{code}"{' aria-current="page"' if code == lang else ''}>{code.upper()}</a>' for code in LANGUAGES)
+    values.update({key: value for key, value in texts.items() if key.startswith('wow_guide_')})  # our own texts, with <b> for the gestures
     values.update(credits=texts['credits'], search_placeholder=esc(texts['search_placeholder'].format(example=city['searchExample'])), path_home=path_for(lang, city['path']), path_2d=path_for(lang, city['path'] + CLASSIC), path_3d=path_for(lang, city['path'] + '3d/'), path_legal=path_for(lang, 'mentions-legales/'), language_links=switch)
     body = Template((ROOT / 'templates/wow.html').read_text(encoding='utf-8')).substitute(values)
     data = SITE / 'data'

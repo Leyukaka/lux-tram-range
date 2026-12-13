@@ -184,6 +184,35 @@ h1 {
   font: 500 15.5px/1.42 var(--serif);
 }
 
+.guide {
+  margin: 14px 0 0;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--accent);
+  color: var(--ink-soft);
+}
+
+.guide .eyebrow {
+  margin-bottom: 6px;
+  color: var(--ink);
+}
+
+.guide ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 500 13.5px/1.4 var(--serif);
+}
+
+.guide li + li {
+  margin-top: 4px;
+}
+
+.guide b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .column {
   grid-column: 1;
   grid-row: 2;

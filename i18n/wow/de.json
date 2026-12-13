@@ -53,5 +53,10 @@
   "wow_key_bands": "Am Boden ein Farbton je Viertelstunde ab dem Start (Minuten):",
   "wow_key_car": "Blaue Striche: so weit kommt das Auto im selben Budget",
   "wow_sources": "Relief: LiDAR 2024, ACT (CC0). Straßen des Auto-Modus: © OpenStreetMap-Mitwirkende (ODbL).",
-  "wow_photo_credit": "Luftbild: offizielles Orthofoto 2023, Administration du cadastre et de la topographie (CC0)."
+  "wow_photo_credit": "Luftbild: offizielles Orthofoto 2023, Administration du cadastre et de la topographie (CC0).",
+  "wow_guide_title": "So funktioniert es",
+  "wow_guide_move": "<b>Ziehen</b> verschiebt die Karte, <b>Mausrad</b> oder <b>zwei Finger spreizen</b> zum Zoomen.",
+  "wow_guide_turn": "<b>Rechtsklick</b> oder <b>zwei Finger</b> zum Drehen und Neigen. Die Knöpfe rechts zentrieren neu oder zeigen die Draufsicht.",
+  "wow_guide_pick": "<b>Einen Ort anklicken</b>: seine Fahrt wird rot gezeichnet. <b>Den roten Punkt ziehen</b>, um den Start zu ändern.",
+  "wow_guide_bus": "Busse sind anfangs ausgeblendet, damit die Karte lesbar bleibt: <b>Bus</b> unter Verkehrsmittel ankreuzen oder <b>Auto</b> zum Vergleich."
 }

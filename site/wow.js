@@ -78,13 +78,13 @@ const app = {
   roads: null, // graphe routier, chargé quand la voiture est cochée
   from: null,
   to: null,
-  modes: { rail: true, bus: true, car: false },
+  modes: { rail: true, bus: false, car: false },
   budget: DEFAULT_BUDGET,
   shown: 0, // budget dessiné, animé vers `budget`
   pose: "to",
   relief: true,
   tilt: 1,
-  theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  theme: "dark",
   themeChosen: false,
   photo: false,
   solution: null,
@@ -962,7 +962,7 @@ function syncUrl() {
   const params = new URLSearchParams();
   if (app.from) params.set("from", formatPair(app.from.point));
   if (app.to) params.set("to", formatPair(app.to.point));
-  if (!app.modes.bus) params.set("bus", "0");
+  if (app.modes.bus) params.set("bus", "1");
   if (!app.modes.rail) params.set("rail", "0");
   if (app.modes.car) params.set("car", "1");
   if (app.budget !== DEFAULT_BUDGET) params.set("max", String(app.budget));
@@ -975,7 +975,7 @@ function syncUrl() {
 
 async function restoreFromUrl() {
   const params = new URLSearchParams(location.search);
-  app.modes.bus = params.get("bus") !== "0";
+  app.modes.bus = params.get("bus") === "1";
   app.modes.rail = params.get("rail") !== "0" || !app.modes.bus;
   $("busToggle").checked = app.modes.bus;
   $("railToggle").checked = app.modes.rail;
@@ -1163,11 +1163,6 @@ if (urlTheme === "dark" || urlTheme === "light") {
   app.themeChosen = true;
 }
 applyTheme();
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
-  if (app.themeChosen) return;
-  app.theme = event.matches ? "dark" : "light";
-  applyTheme();
-});
 if (!CITY.orthoVersion) $("groundMode").hidden = true;
 if (!CITY.roadsVersion) $("carToggle").closest("label").hidden = true;
 

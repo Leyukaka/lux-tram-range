@@ -3,6 +3,15 @@
         <p class="kicker"><a href="${path_home}" data-keep-state>${site_title}</a><span><a href="${path_2d}" data-keep-state>${wow_old_version}</a></span><button id="themeToggle" type="button" class="link theme-toggle" aria-label="${wow_theme_label}">${wow_theme_dark}</button></p>
         <h1>${wow_title}</h1>
         <p class="standfirst">${wow_standfirst} <span class="more">${wow_standfirst_more}</span></p>
+        <aside class="guide" aria-labelledby="guideTitle">
+          <h2 id="guideTitle" class="eyebrow">${wow_guide_title}</h2>
+          <ul>
+            <li>${wow_guide_move}</li>
+            <li>${wow_guide_turn}</li>
+            <li>${wow_guide_pick}</li>
+            <li>${wow_guide_bus}</li>
+          </ul>
+        </aside>
       </header>
 
       <main id="stage" class="figure" aria-label="${wow_figure_label}" aria-busy="true">
@@ -69,7 +78,7 @@
           <h2 id="modesTitle" class="eyebrow">${wow_modes}</h2>
           <div class="mode-list">
             <label class="check"><input id="railToggle" type="checkbox" checked /><span class="mode-line train" aria-hidden="true"></span><span class="mode-line tram" aria-hidden="true"></span>${wow_mode_rail}</label>
-            <label class="check"><input id="busToggle" type="checkbox" checked /><span class="mode-line bus" aria-hidden="true"></span>${mode_bus}</label>
+            <label class="check"><input id="busToggle" type="checkbox" /><span class="mode-line bus" aria-hidden="true"></span>${mode_bus}</label>
             <label class="check"><input id="carToggle" type="checkbox" /><span class="mode-line car" aria-hidden="true"></span>${wow_mode_car}</label>
           </div>
           <p id="carNote" class="note"></p>
