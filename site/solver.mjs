@@ -114,6 +114,8 @@ function prepareGraph(data) {
     access: Float32Array.from(data.routeStates, (state) => state.access),
     route: data.routeStates.map((state) => state.routeId),
     isBus: Uint8Array.from(data.routeStates, (state) => (data.routeInfo[state.routeId]?.rail ? 0 : 1)),
+    // Arrêts desservis par au moins un bus : les seuls utiles quand le rail est écarté (includeRail: false).
+    hasBus: Uint8Array.from(data.stationStates, (states) => (states.some((state) => !data.routeInfo[data.routeStates[state].routeId]?.rail) ? 1 : 0)),
   };
 }
 
@@ -148,7 +150,7 @@ export function createModel(data) {
   }
 
   /** Plus courts chemins depuis un point : temps d'arrivée à chaque arrêt + prédécesseurs. */
-  function solveFrom(point, { includeBus = true } = {}) {
+  function solveFrom(point, { includeBus = true, includeRail = true } = {}) {
     const dist = new Float64Array(graph.count).fill(Infinity);
     const prev = new Int32Array(graph.count).fill(-1);
     const seedWalk = new Float64Array(graph.count);
@@ -157,7 +159,7 @@ export function createModel(data) {
     // Les arrêts les plus proches à vol d'oiseau, puis leur vraie distance à pied (détour par un pont).
     const seeds = data.stations
       .map((station, index) => ({ index, walk: walkMinutes(hypot(point, station.point)) }))
-      .filter((seed) => includeBus || data.stations[seed.index].rail)
+      .filter((seed) => (includeBus || data.stations[seed.index].rail) && (includeRail || graph.hasBus[seed.index]))
       .sort((a, b) => a.walk - b.walk)
       .slice(0, data.meta.originStationCount * 4)
       .map((seed) => ({ index: seed.index, walk: walkMinutes(walkMeters(point, data.stations[seed.index].point)) }))
@@ -167,7 +169,7 @@ export function createModel(data) {
 
     for (const seed of seeds) {
       for (const state of data.stationStates[seed.index]) {
-        if (!includeBus && graph.isBus[state]) continue;
+        if (graph.isBus[state] ? !includeBus : !includeRail) continue;
         const walk = seed.walk + graph.access[state];
         const time = walk + graph.wait[state];
         if (time < dist[state]) {
@@ -183,7 +185,7 @@ export function createModel(data) {
       const base = dist[state];
       for (let e = graph.offsets[state]; e < graph.offsets[state + 1]; e += 1) {
         const next = graph.targets[e];
-        if (!includeBus && graph.isBus[next]) continue;
+        if (graph.isBus[next] ? !includeBus : !includeRail) continue;
         const time = base + graph.weights[e];
         if (time < dist[next]) {
           dist[next] = time;

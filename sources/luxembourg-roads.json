@@ -1,0 +1,65 @@
+{
+  "builtAt": "2026-12-13T13:12:10+00:00",
+  "licence": "ODbL, © contributeurs OpenStreetMap",
+  "source": "Overpass API: [out:json][timeout:240];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"](49.44,5.72,50.19,6.54);out geom;",
+  "fetchedAt": "2026-12-13T13:12:09+00:00",
+  "rawBytes": 31976859,
+  "rawSha256": "a41c903b3735c7b049565ab6f170a1b11b7b37e2aeffd41404f456f90690c277",
+  "model": {
+    "classes": {
+      "motorway": {
+        "class": 0,
+        "defaultLimitKmh": 130
+      },
+      "trunk": {
+        "class": 1,
+        "defaultLimitKmh": 90
+      },
+      "primary": {
+        "class": 2,
+        "defaultLimitKmh": 70
+      },
+      "secondary": {
+        "class": 3,
+        "defaultLimitKmh": 60
+      },
+      "tertiary": {
+        "class": 4,
+        "defaultLimitKmh": 50
+      },
+      "unclassified": {
+        "class": 5,
+        "defaultLimitKmh": 40
+      },
+      "motorway_link": {
+        "class": 0,
+        "defaultLimitKmh": 60
+      },
+      "trunk_link": {
+        "class": 1,
+        "defaultLimitKmh": 50
+      },
+      "primary_link": {
+        "class": 2,
+        "defaultLimitKmh": 40
+      },
+      "secondary_link": {
+        "class": 3,
+        "defaultLimitKmh": 40
+      },
+      "tertiary_link": {
+        "class": 4,
+        "defaultLimitKmh": 40
+      }
+    },
+    "flow": 0.85,
+    "simplifyMeters": 40,
+    "notModelled": "rush hour congestion, traffic lights, turn restrictions, residential and service streets"
+  },
+  "file": "site/data/luxembourg-roads.json",
+  "nodes": 36675,
+  "edges": 40832,
+  "drivingHoursOfAllEdges": 140.1,
+  "bytes": 812093,
+  "sha256": "a3e559b4a84ce3b0505288776a29d10cb5a518baf93c734c9800daa1bf9e1b9e"
+}

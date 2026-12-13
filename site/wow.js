@@ -4,11 +4,14 @@ import { decode } from "./data-format.mjs";
 import { createModel, hypot } from "./solver.mjs";
 import * as core from "./map-core.mjs";
 import * as search from "./search.mjs";
-import { Strokes, strokeList, decodeTerrain, paintBase, baseTexture, timeTexture, fillTimeTexture, groundMesh } from "./wow-gl.mjs";
+import { createRoads, CAR } from "./car.mjs";
+import { Strokes, strokeList, decodeTerrain, paintBase, baseTexture, timeTexture, fillTimeTexture, groundUniforms, groundMaterial, groundMesh } from "./wow-gl.mjs";
+import { PhotoTiles } from "./wow-tiles.mjs";
 
 // Essai « graphique de marche en relief » : la carte reste à plat, la hauteur est le temps. Chaque meilleur trajet
 // depuis le départ est un fil qui monte d'une hauteur fixe par minute : couché quand on roule vite, droit quand on
-// attend. Les durées, la grille, les isochrones et l'itinéraire viennent de solver.mjs et map-core.mjs, comme en 2D.
+// attend. Les durées en transports, la grille, les isochrones et l'itinéraire viennent de solver.mjs et map-core.mjs,
+// comme en 2D ; la voiture, pour comparer, vient de car.mjs (graphe routier OpenStreetMap, sans bouchons).
 
 const I18N = JSON.parse(document.getElementById("i18n").textContent);
 function t(key, vars = {}) {
@@ -18,22 +21,49 @@ function t(key, vars = {}) {
 const CITY = JSON.parse(document.getElementById("city-config").textContent);
 const dataUrl = (name, version) => new URL(`./data/${name}.json?v=${version}`, import.meta.url);
 const $ = (id) => document.getElementById(id);
+const LANG = document.documentElement.lang;
 
 const DEFAULT_BUDGET = 45;
 const MOBILE = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const VIEW_HEIGHT = 100000; // mètres vus en hauteur au zoom 1
 const CAMERA_DISTANCE = 250000;
-const RELIEF_ANGLE = 0.9; // radians depuis la verticale : la vue en relief
+const TILTS = [0.62, 0.9, 1.14]; // inclinaisons proposées, en radians depuis la verticale
+const START_AZIMUTH = -0.34;
 const CLICK_SLOP = { mouse: 5, touch: 12 };
 
-// Encre, papier, un seul rouge (vous et votre trajet), un ocre (l'attente), un bleu (l'eau).
-const HEX = { ink: "#1b1f2a", accent: "#d4412a", ochre: "#b87a1d", water: "#5f93ab", paper: "#f6f2e9", rail: "#3a3f4c", outside: "#ebe7dd" };
-const INK = 0, ACCENT = 1, OCHRE = 2, WATER = 3, PAPER = 4, RAIL = 5;
-const PALETTE = ["ink", "accent", "ochre", "water", "paper", "rail", "ink", "ink"].map((name) => new THREE.Color(HEX[name]));
-const LOOK = {
-  country: { paper: [246, 242, 233], shadow: [92, 102, 128], highlight: [255, 254, 250], exaggeration: 2.6, span: 1, shadowGain: 1.25, highlightGain: 0.9, water: "#a9c6d3", waterEdge: "#7ea7ba", park: "rgba(118, 150, 96, 0.16)" },
-  city: { paper: [246, 242, 233], shadow: [92, 102, 128], highlight: [255, 254, 250], exaggeration: 1.5, span: 2, shadowGain: 1.0, highlightGain: 0.7, water: "#a9c6d3", waterEdge: "#7ea7ba", park: "rgba(118, 150, 96, 0.2)" },
+// Indices des couleurs de trait : encre, le rouge du fil choisi, l'attente, l'eau, le papier (liseré), les voies au
+// sol, puis une teinte par mode.
+const INK = 0, ACCENT = 1, OCHRE = 2, WATER = 3, PAPER = 4, RAIL = 5, TRAIN = 6, TRAM = 7, BUS = 8, CARS = 9, WALK = 10;
+const STROKE_NAMES = ["ink", "accent", "ochre", "water", "paper", "rail", "train", "tram", "bus", "car", "walk", "ink"];
+const PALETTE = STROKE_NAMES.map(() => new THREE.Color());
+// Deux planches : papier clair, ou nuit. Les temps au sol vont du jaune paille au bleu lavande, un ton par quart
+// d'heure ; la photo aérienne se lit toujours avec la planche de nuit (traits clairs sur fond sombre).
+const THEMES = {
+  light: {
+    strokes: { ink: "#1b1f2a", accent: "#d4412a", ochre: "#b87a1d", water: "#5f93ab", paper: "#f6f2e9", rail: "#3a3f4c", train: "#1c2d55", tram: "#8d3a7c", bus: "#23786b", car: "#2a5fc4", walk: "#5a5f6c" },
+    outside: "#ebe7dd",
+    paper: "#f6f2e9",
+    bands: ["#f7d983", "#f6c796", "#efb1a0", "#dfa5b6", "#c7a4c9", "#aaa8cf", "#93afcb", "#88b5c4"],
+    veil: "#d3d5da",
+    line: "#1b1f2a",
+    look: {
+      country: { paper: [246, 242, 233], shadow: [92, 102, 128], highlight: [255, 254, 250], exaggeration: 2.6, span: 1, shadowGain: 1.25, highlightGain: 0.9, water: "#a9c6d3", waterEdge: "#7ea7ba", park: "rgba(118, 150, 96, 0.16)" },
+      city: { paper: [246, 242, 233], shadow: [92, 102, 128], highlight: [255, 254, 250], exaggeration: 1.5, span: 2, shadowGain: 1.0, highlightGain: 0.7, water: "#a9c6d3", waterEdge: "#7ea7ba", park: "rgba(118, 150, 96, 0.2)" },
+    },
+  },
+  dark: {
+    strokes: { ink: "#ece7db", accent: "#ff6f52", ochre: "#f0b243", water: "#4d93ad", paper: "#12151a", rail: "#8f96a3", train: "#f3eee2", tram: "#e58fcf", bus: "#5fd0b9", car: "#78aaff", walk: "#a9aeb8" },
+    outside: "#0f1115",
+    paper: "#2e343f",
+    bands: ["#8f7630", "#8f5f3c", "#874c49", "#754663", "#5e4a7a", "#4a5182", "#3d5c82", "#36637b"],
+    veil: "#b4b7c2",
+    line: "#f1ecdf",
+    look: {
+      country: { paper: [46, 52, 63], shadow: [15, 17, 23], highlight: [92, 101, 118], exaggeration: 2.6, span: 1, shadowGain: 1.2, highlightGain: 1.0, water: "#17323f", waterEdge: "#2b5669", park: "rgba(96, 150, 100, 0.12)" },
+      city: { paper: [46, 52, 63], shadow: [15, 17, 23], highlight: [92, 101, 118], exaggeration: 1.5, span: 2, shadowGain: 1.0, highlightGain: 0.8, water: "#17323f", waterEdge: "#2b5669", park: "rgba(96, 150, 100, 0.16)" },
+    },
+  },
 };
 // Villes nommées d'abord quand on voit tout le pays ; les autres communes suivent en se rapprochant.
 const TOWNS = ["Luxembourg", "Esch-sur-Alzette", "Ettelbruck", "Wiltz", "Echternach", "Clervaux", "Grevenmacher", "Differdange", "Dudelange", "Diekirch", "Remich", "Mersch", "Troisvierges", "Vianden", "Redange-sur-Attert", "Pétange", "Junglinster", "Mondorf-les-Bains", "Steinfort", "Bettembourg", "Larochette", "Mamer"];
@@ -45,17 +75,23 @@ const labelLayer = $("labels");
 const app = {
   data: null,
   model: null,
+  roads: null, // graphe routier, chargé quand la voiture est cochée
   from: null,
   to: null,
-  includeBus: true,
+  modes: { rail: true, bus: true, car: false },
   budget: DEFAULT_BUDGET,
   shown: 0, // budget dessiné, animé vers `budget`
   pose: "to",
   relief: true,
+  tilt: 1,
+  theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  themeChosen: false,
+  photo: false,
   solution: null,
   grid: null,
   itinerary: null,
   legs: [],
+  car: null, // { solution, grid, trip } quand la voiture est affichée
   places: [],
   isoAnchors: new Map(),
   hover: null,
@@ -99,11 +135,21 @@ function routeLabel(routeId) {
   return info ? `${t(`mode_${info.mode}`)} ${info.name}` : "";
 }
 
+/** Famille d'une ligne pour sa couleur : train, tram (et funiculaire), bus. */
+function routeFamily(routeId) {
+  const mode = app.data.routeInfo[routeId]?.mode;
+  return mode === "train" ? "train" : mode === "tram" || mode === "funicular" ? "tram" : "bus";
+}
+const FAMILY_COLOR = { train: TRAIN, tram: TRAM, bus: BUS };
+
 // --- Scène ------------------------------------------------------------------------------
 
 let renderer = null;
 let controls = null;
 let origin = [0, 0];
+let tiles = null;
+let tilesDirty = true;
+const painted = []; // fonds dessinés : { terrain, size, texture, kind }
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1000, 700000);
 const shared = {
@@ -113,6 +159,7 @@ const shared = {
   time: { value: null },
   timeBounds: { value: new THREE.Vector4() },
 };
+const ground = groundUniforms();
 // Les fils : y en minutes, mis à l'échelle (mètres par minute) par le groupe.
 const threads = new THREE.Group();
 const flat = new THREE.Group();
@@ -144,7 +191,7 @@ function metersPerMinute() {
 
 let renderQueued = false;
 function requestRender() {
-  if (renderQueued || !renderer) return;
+  if (renderQueued || !controls) return;
   renderQueued = true;
   requestAnimationFrame(renderFrame);
 }
@@ -152,9 +199,13 @@ function requestRender() {
 function renderFrame(now) {
   renderQueued = false;
   if (stepAnimations(now)) requestRender();
-  controls.update();
+  // L'inertie des gestes : tant que la caméra bouge encore, une image de plus.
+  if (controls.update()) requestRender();
+  keepMapInView();
   threads.scale.y = metersPerMinute();
   shared.budget.value = app.shown;
+  ground.uDash.value = viewHeight() / 55;
+  if (tilesDirty) updateTiles();
   renderer.render(scene, camera);
   placeLabels();
 }
@@ -175,6 +226,7 @@ function resize() {
   camera.right = (half * width) / height;
   camera.left = -camera.right;
   camera.updateProjectionMatrix();
+  tilesDirty = true;
   requestRender();
 }
 
@@ -196,7 +248,7 @@ function screenOf(point, minutes = 0) {
   return [((projected.x + 1) / 2) * canvas.clientWidth, ((1 - projected.y) / 2) * canvas.clientHeight];
 }
 
-// --- Caméra : angle animé (plan ou relief) ------------------------------------------------
+// --- Caméra : gestes de carte, angles animés, carte gardée à l'écran -------------------------
 
 const spherical = new THREE.Spherical();
 const offset = new THREE.Vector3();
@@ -211,6 +263,22 @@ function setCameraAngles(phi, theta) {
   offset.setFromSpherical(spherical);
   camera.position.copy(controls.target).add(offset);
   camera.lookAt(controls.target);
+}
+
+/** Le centre de la vue ne sort jamais du pays : la carte ne peut pas se perdre hors de l'écran. */
+function keepMapInView() {
+  const [left, bottom, right, top] = app.data.meta.bounds;
+  // De loin, la marge se resserre : le pays reste au milieu ; de près, on peut aller jusqu'aux frontières.
+  const inset = (size) => Math.min(viewHeight() * 0.35, size * 0.3);
+  const dx = inset(right - left);
+  const dy = inset(top - bottom);
+  const x = core.clamp(controls.target.x, left + dx - origin[0], right - dx - origin[0]);
+  const z = core.clamp(controls.target.z, -(top - dy - origin[1]), -(bottom + dy - origin[1]));
+  if (x === controls.target.x && z === controls.target.z && controls.target.y === 0) return;
+  camera.position.x += x - controls.target.x;
+  camera.position.z += z - controls.target.z;
+  camera.position.y -= controls.target.y;
+  controls.target.set(x, 0, z);
 }
 
 const animations = new Map();
@@ -234,16 +302,50 @@ function stepAnimations(now) {
     animation.step(ease(progress));
     if (progress >= 1) animations.delete(name);
   }
+  tilesDirty ||= animations.size > 0;
   return animations.size > 0;
 }
 
 function tiltTo(relief, duration = 1100) {
   app.relief = relief;
   const start = cameraAngles();
-  const end = relief ? RELIEF_ANGLE : 0.0005;
+  const end = relief ? TILTS[app.tilt] : 0.0005;
   animate("tilt", duration, (k) => setCameraAngles(start.phi + (end - start.phi) * k, start.theta));
-  $("viewToggle").setAttribute("aria-pressed", String(relief));
-  $("viewToggle").textContent = t(relief ? "wow_view_plan" : "wow_view_relief");
+  $("viewToggle").setAttribute("aria-pressed", String(!relief));
+}
+
+function zoomBy(factor) {
+  const start = camera.zoom;
+  const end = core.clamp(start * factor, controls.minZoom, controls.maxZoom);
+  animate("zoom", 260, (k) => {
+    camera.zoom = start + (end - start) * k;
+    camera.updateProjectionMatrix();
+  });
+}
+
+function startZoom() {
+  const aspect = canvas.clientWidth / canvas.clientHeight;
+  return VIEW_HEIGHT / Math.max(52000, 44000 / aspect);
+}
+
+/** Cadrage de départ : le départ un peu sous le centre, de quoi voir ce que le budget atteint. */
+function startTarget(zoom) {
+  const aspect = canvas.clientWidth / canvas.clientHeight;
+  const [x, , z] = scenePoint(app.from.point);
+  return [x, z - (VIEW_HEIGHT / zoom) * (aspect < 1 ? 0.2 : 0.12)];
+}
+
+function recenter() {
+  const zoom = startZoom();
+  const [x, z] = startTarget(zoom);
+  const from = { x: controls.target.x, z: controls.target.z, zoom: camera.zoom, ...cameraAngles() };
+  const phi = app.relief ? TILTS[app.tilt] : 0.0005;
+  animate("tilt", 700, (k) => {
+    controls.target.set(from.x + (x - from.x) * k, 0, from.z + (z - from.z) * k);
+    camera.zoom = from.zoom + (zoom - from.zoom) * k;
+    camera.updateProjectionMatrix();
+    setCameraAngles(from.phi + (phi - from.phi) * k, from.theta + (START_AZIMUTH - from.theta) * k);
+  });
 }
 
 /** Le graphique pousse : le budget dessiné monte de zéro jusqu'au budget choisi. */
@@ -252,6 +354,87 @@ function grow(duration = 1500) {
   animate("grow", duration, (k) => {
     app.shown = target * k;
   });
+}
+
+// --- Thème, fond dessiné ou photo ---------------------------------------------------------
+
+/** La planche de la scène : nuit si le thème est sombre ou si la photo aérienne est affichée. */
+function sceneTheme() {
+  return THEMES[app.theme === "dark" || app.photo ? "dark" : "light"];
+}
+
+let paintedFor = null;
+function applyTheme() {
+  const theme = sceneTheme();
+  document.documentElement.dataset.theme = app.theme;
+  stage.classList.toggle("night", theme === THEMES.dark);
+  stage.classList.toggle("photo", app.photo);
+  $("themeToggle").textContent = t(app.theme === "dark" ? "wow_theme_light" : "wow_theme_dark");
+  for (const button of $("groundMode").querySelectorAll("button")) button.setAttribute("aria-pressed", String((button.dataset.ground === "photo") === app.photo));
+  $("photoCredit").hidden = !app.photo;
+  $("bandKey").hidden = app.photo;
+  STROKE_NAMES.forEach((name, index) => PALETTE[index].set(theme.strokes[name]));
+  const paper = new THREE.Color(theme.paper);
+  theme.bands.forEach((hex, index) => {
+    const band = new THREE.Color(hex);
+    ground.uBands.value[index].setRGB(band.r / paper.r, band.g / paper.g, band.b / paper.b, THREE.LinearSRGBColorSpace);
+  });
+  ground.uOutside.value.set(theme.outside);
+  ground.uVeil.value.set(theme.veil);
+  ground.uLine.value.set(theme.line);
+  ground.uCar.value.set(theme.strokes.car);
+  // Photo : pleines couleurs à portée, assombrie et à demi désaturée au-delà. Un peu retenue la nuit.
+  ground.uPhotoTone.value.set(1, app.theme === "dark" ? 0.9 : 1.08, 0.45, app.theme === "dark" ? 0.4 : 0.5);
+  $("bandKey").replaceChildren(...THEMES[app.theme].bands.slice(0, 7).map((hex, index) => {
+    const swatch = document.createElement("span");
+    swatch.style.borderTopColor = hex;
+    swatch.textContent = String(index * 15);
+    return swatch;
+  }));
+  if (!renderer) return;
+  renderer.setClearColor(new THREE.Color(theme.outside));
+  if (paintedFor !== theme) {
+    paintedFor = theme;
+    for (const base of painted) {
+      paintBase(app.data, base.terrain, base.size, theme.look[base.kind], base.texture.image);
+      base.texture.needsUpdate = true;
+    }
+  }
+  if (tiles) tiles.group.visible = app.photo;
+  tilesDirty = true;
+  requestRender();
+}
+
+async function showPhoto(on) {
+  app.photo = on && Boolean(CITY.orthoVersion);
+  if (app.photo && !tiles) {
+    const manifest = await fetch(dataUrl(`ortho/${CITY.slug}`, CITY.orthoVersion)).then((response) => response.json());
+    tiles = new PhotoTiles({
+      manifest,
+      url: (z, x, y) => new URL(`./data/ortho/${CITY.slug}/${z}/${x}/${y}.jpg?v=${CITY.orthoVersion}`, import.meta.url).href,
+      place: (lat, lon) => scenePoint(toWorld(lat, lon)),
+      material: (texture) => groundMaterial(texture, origin, shared, ground, true),
+      changed: requestRender,
+      maxTiles: MOBILE ? 70 : 180,
+      anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()),
+    });
+    flat.add(tiles.group);
+  }
+  applyTheme();
+  syncUrl();
+}
+
+function updateTiles() {
+  tilesDirty = false;
+  if (!tiles || !app.photo) return;
+  const rect = canvas.getBoundingClientRect();
+  const corners = [[rect.left, rect.top], [rect.right, rect.top], [rect.right, rect.bottom], [rect.left, rect.bottom]].map(([x, y]) => groundAt(x, y)).filter(Boolean);
+  if (corners.length < 4) return;
+  const xs = corners.map((point) => point[0]);
+  const ys = corners.map((point) => point[1]);
+  const low = core.toLatLon(app.data.meta, [Math.min(...xs), Math.min(...ys)]);
+  const high = core.toLatLon(app.data.meta, [Math.max(...xs), Math.max(...ys)]);
+  tiles.update(low.lat, low.lon, high.lat, high.lon, viewHeight() / (canvas.clientHeight * Math.min(devicePixelRatio || 1, 2)));
 }
 
 // --- Calcul -------------------------------------------------------------------------------
@@ -268,20 +451,22 @@ function buildTree() {
   const at = (state, minutes) => scenePoint(stations[graph.station[state]].point, minutes);
   const root = scenePoint(app.from.point, 0);
   const list = strokeList();
-  for (const railPass of [false, true]) {
+  const ride = { bus: [1, BUS, 0.5], tram: [2, TRAM, 0.95], train: [2.1, TRAIN, 0.95] };
+  // Les bus d'abord, le rail par-dessus.
+  for (const pass of ["bus", "tram", "train"]) {
     for (let state = 0; state < graph.count; state += 1) {
-      if (!used[state] || !graph.isBus[state] === !railPass) continue;
+      if (!used[state] || routeFamily(graph.route[state]) !== pass) continue;
       const before = prev[state];
       if (before === -1) {
-        list.add(root, at(state, seedWalk[state]), 1, INK, 5, 0.5);
+        list.add(root, at(state, seedWalk[state]), 1, WALK, 5, 0.6);
         list.add(at(state, seedWalk[state]), at(state, dist[state]), 1.2, OCHRE, 0, 0.8);
       } else if (graph.station[before] === graph.station[state]) {
         list.add(at(before, dist[before]), at(state, dist[state]), 1.2, OCHRE, 0, 0.8);
       } else if (graph.route[before] === graph.route[state]) {
-        if (railPass) list.add(at(before, dist[before]), at(state, dist[state]), 2.1, INK, 0, 0.95);
-        else list.add(at(before, dist[before]), at(state, dist[state]), 1, INK, 0, 0.3);
+        const [width, color, alpha] = ride[pass];
+        list.add(at(before, dist[before]), at(state, dist[state]), width, color, 0, alpha);
       } else {
-        list.add(at(before, dist[before]), at(state, dist[state]), 1, INK, 5, 0.5);
+        list.add(at(before, dist[before]), at(state, dist[state]), 1, WALK, 5, 0.6);
       }
     }
   }
@@ -304,11 +489,12 @@ function tripLegs(itinerary, to) {
   const { graph } = app.model;
   const { dist, seedWalk } = app.solution;
   const { chain } = itinerary;
+  const walkSpeed = app.data.meta.walkMetersPerMinute;
   const at = (state) => app.data.stations[graph.station[state]].point;
-  if (!chain.length) return [{ kind: "walk", a: app.from.point, ta: 0, b: to, tb: itinerary.minutes, meters: itinerary.minutes * app.data.meta.walkMetersPerMinute }];
+  if (!chain.length) return [{ kind: "walk", a: app.from.point, ta: 0, b: to, tb: itinerary.minutes, meters: itinerary.minutes * walkSpeed }];
   const legs = [];
   const first = chain[0];
-  legs.push({ kind: "walk", a: app.from.point, ta: 0, b: at(first), tb: seedWalk[first], meters: seedWalk[first] * app.data.meta.walkMetersPerMinute });
+  legs.push({ kind: "walk", a: app.from.point, ta: 0, b: at(first), tb: seedWalk[first], meters: seedWalk[first] * walkSpeed });
   legs.push({ kind: "wait", a: at(first), ta: seedWalk[first], b: at(first), tb: dist[first], meters: 0 });
   for (let i = 1; i < chain.length; i += 1) {
     const before = chain[i - 1];
@@ -318,43 +504,59 @@ function tripLegs(itinerary, to) {
   }
   const last = chain[chain.length - 1];
   const out = dist[last] + graph.access[last];
-  legs.push({ kind: "walk", a: at(last), ta: dist[last], b: to, tb: itinerary.minutes, meters: (itinerary.minutes - out) * app.data.meta.walkMetersPerMinute });
+  legs.push({ kind: "walk", a: at(last), ta: dist[last], b: to, tb: itinerary.minutes, meters: (itinerary.minutes - out) * walkSpeed });
   return legs;
 }
 
 function buildTrip() {
   const list = strokeList();
   if (app.to && app.itinerary) {
-    const style = { ride: [3.8, ACCENT, 0], walk: [2.2, ACCENT, 6], wait: [2.6, OCHRE, 0] };
-    for (const casing of [true, false]) {
-      for (const leg of app.legs) {
-        const [width, color, dash] = style[leg.kind];
-        if (casing && dash) continue;
-        list.add(scenePoint(leg.a, leg.ta), scenePoint(leg.b, leg.tb), casing ? width + 3 : width, casing ? PAPER : color, dash, casing ? 0.92 : 1);
+    const style = { ride: [3.8, ACCENT, 0], walk: [2.2, ACCENT, 6], wait: [2.6, OCHRE, 0], drive: [3, CARS, 0], park: [1.8, CARS, 3] };
+    const car = (app.car?.trip?.legs ?? []).map((leg) => ({ ...leg, kind: leg.kind === "wait" ? "park" : leg.kind }));
+    // La voiture dessous, le fil choisi dessus ; chaque fil d'abord en liseré, puis en couleur.
+    for (const legs of [car, app.legs]) {
+      for (const casing of [true, false]) {
+        for (const leg of legs) {
+          const [width, color, dash] = style[leg.kind];
+          if (casing && dash) continue;
+          list.add(scenePoint(leg.a, leg.ta), scenePoint(leg.b, leg.tb), casing ? width + 3 : width, casing ? PAPER : color, dash, casing ? 0.92 : 1);
+        }
       }
     }
     // Le fil à plomb : de l'instant d'arrivée jusqu'au lieu, sur la carte.
-    list.add(scenePoint(app.to.point, 0), scenePoint(app.to.point, app.itinerary.minutes), 1.2, ACCENT, 4, 1);
+    const top = Math.max(app.itinerary.minutes, Number.isFinite(app.car?.trip?.minutes) ? app.car.trip.minutes : 0);
+    list.add(scenePoint(app.to.point, 0), scenePoint(app.to.point, top), 1.2, ACCENT, 4, 1);
   }
   strokes.trip.set(list);
   strokes.tripShadow.set(list);
 }
 
-/** Temps de la grille sous un point (la valeur que colore le sol), ou NaN hors de la terre. */
-function gridMinutes(point) {
+/** Valeur d'une grille (temps en transports ou en voiture) sous un point, ou NaN hors de la terre. */
+function gridValue(values, point) {
   const { bounds, gridCols: cols, gridRows: rows } = app.data.meta;
   const col = Math.floor(((point[0] - bounds[0]) / (bounds[2] - bounds[0])) * cols);
   const row = Math.floor(((point[1] - bounds[1]) / (bounds[3] - bounds[1])) * rows);
   if (col < 0 || row < 0 || col >= cols || row >= rows) return NaN;
-  return app.grid.times[row * cols + col];
+  return values[row * cols + col];
 }
 
 function recompute() {
-  app.solution = app.model.solveFrom(app.from.point, { includeBus: app.includeBus });
+  app.solution = app.model.solveFrom(app.from.point, { includeBus: app.modes.bus, includeRail: app.modes.rail });
   app.grid = core.computeGrid(app.model, app.data, app.solution);
-  // Hors de la terre, les valeurs des rives sont prolongées : pas de fausse courbe le long des frontières.
   const { cols, rows } = app.grid;
-  fillTimeTexture(shared.time.value, core.fillGaps(app.grid.times, cols, rows, 10), core.fillGaps(app.grid.smooth, cols, rows, 10));
+  app.car = null;
+  if (app.modes.car && app.roads) {
+    const solution = app.roads.solveFrom(app.from.point);
+    app.car = { solution, grid: app.roads.gridTimes(solution, app.data), trip: null };
+  }
+  // Hors de la terre, les valeurs des rives sont prolongées : pas de fausse courbe le long des frontières.
+  fillTimeTexture(
+    shared.time.value,
+    core.fillGaps(app.grid.times, cols, rows, 10),
+    core.fillGaps(app.grid.smooth, cols, rows, 10),
+    app.car ? core.fillGaps(core.smoothGrid(core.smoothGrid(app.car.grid, cols, rows), cols, rows), cols, rows, 10) : null,
+  );
+  ground.uCarOn.value = app.car ? 1 : 0;
   buildTree();
   for (const place of app.places) {
     place.minutes = place.station >= 0 ? app.solution.stationTime[place.station] : app.model.travelTo(app.solution, place.point).minutes;
@@ -368,9 +570,11 @@ function refreshTrip() {
   if (app.to) {
     app.itinerary = core.buildItinerary(app.model, app.data, app.solution, app.to.point, t);
     app.legs = tripLegs(app.itinerary, app.to.point);
+    if (app.car) app.car.trip = app.roads.legsTo(app.car.solution, app.to.point);
   } else {
     app.itinerary = null;
     app.legs = [];
+    if (app.car) app.car.trip = null;
   }
   buildTrip();
   updateTripPanel();
@@ -415,23 +619,59 @@ function swapTrip() {
   setFrom(to.point, to.label);
 }
 
+/** Coche ou décoche un mode. La voiture charge son graphe routier la première fois. */
+async function setMode(mode, on) {
+  app.modes[mode] = on;
+  if (!app.modes.rail && !app.modes.bus) {
+    app.modes[mode] = true;
+    $(`${mode}Toggle`).checked = true;
+    return toast(t("wow_need_mode"));
+  }
+  if (mode === "car" && on && !app.roads) {
+    $("carNote").textContent = t("wow_car_loading");
+    try {
+      const response = await fetch(dataUrl(`${CITY.slug}-roads`, CITY.roadsVersion));
+      if (!response.ok) throw new Error(`routes: ${response.status}`);
+      app.roads = createRoads(await response.json());
+    } catch (error) {
+      console.error(error);
+      app.modes.car = false;
+      $("carToggle").checked = false;
+      $("carNote").textContent = "";
+      return toast(t("load_error"));
+    }
+  }
+  $("carNote").textContent = app.modes.car ? t("wow_car_note", { flow: 85, start: CAR.startMinutes, park: CAR.parkMinutes }) : "";
+  $("carKey").hidden = !app.modes.car;
+  if (!app.from) return undefined;
+  recompute();
+  if (mode !== "car") grow(900);
+  syncUrl();
+  requestRender();
+  return undefined;
+}
+
 // --- Panneaux -----------------------------------------------------------------------------
 
 function updateReach() {
   if (!app.grid) return;
   let land = 0;
   let reached = 0;
-  for (const minutes of app.grid.times) {
-    if (minutes !== minutes) continue;
+  let byCar = 0;
+  app.grid.times.forEach((minutes, index) => {
+    if (minutes !== minutes) return;
     land += 1;
     if (minutes <= app.budget) reached += 1;
-  }
+    if (app.car && app.car.grid[index] <= app.budget) byCar += 1;
+  });
   let stops = 0;
   for (const minutes of app.solution.stationTime) if (minutes <= app.budget) stops += 1;
   const cell = ((app.data.meta.bounds[2] - app.data.meta.bounds[0]) / app.data.meta.gridCols / 1000) ** 2;
   $("budgetValue").textContent = String(app.budget);
   $("reachShare").textContent = `${Math.round((reached / land) * 100)} %`;
-  $("reachText").textContent = t("wow_reach", { km: Math.round(reached * cell).toLocaleString(document.documentElement.lang), stops: stops.toLocaleString(document.documentElement.lang), total: app.data.stations.length.toLocaleString(document.documentElement.lang) });
+  $("reachText").textContent = t("wow_reach", { km: Math.round(reached * cell).toLocaleString(LANG), stops: stops.toLocaleString(LANG), total: app.data.stations.length.toLocaleString(LANG) });
+  $("carReach").hidden = !app.car;
+  if (app.car) $("carReach").textContent = t("wow_car_reach", { percent: Math.round((byCar / land) * 100) });
 }
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -442,12 +682,15 @@ function svg(name, attributes = {}, text = null) {
   return element;
 }
 
-/** Le fil déplié : distance parcourue à l'horizontale, minutes à la verticale, comme un graphique de marche. */
+/** Le fil déplié : distance parcourue à l'horizontale, minutes à la verticale, comme un graphique de marche.
+ * Avec la voiture, son fil est tracé sur les mêmes axes. */
 function drawChart() {
   const chart = $("tripChart");
   chart.replaceChildren();
-  const total = app.itinerary.minutes;
-  const meters = app.legs.reduce((sum, leg) => sum + leg.meters, 0) || 1;
+  const carTrip = Number.isFinite(app.car?.trip?.minutes) ? app.car.trip : null;
+  const length = (legs) => legs.reduce((sum, leg) => sum + leg.meters, 0);
+  const total = Math.max(app.itinerary.minutes, carTrip?.minutes ?? 0);
+  const meters = Math.max(length(app.legs), carTrip ? length(carTrip.legs) : 0) || 1;
   const box = { left: 30, right: 306, top: 12, bottom: 132 };
   const x = (m) => box.left + (m / meters) * (box.right - box.left);
   const y = (minutes) => box.bottom - (minutes / total) * (box.bottom - box.top);
@@ -456,9 +699,18 @@ function drawChart() {
     chart.append(svg("line", { x1: box.left, x2: box.right, y1: y(minutes), y2: y(minutes), class: minutes ? "grid" : "axis" }));
     chart.append(svg("text", { x: box.left - 6, y: y(minutes) + 3.5, class: "tick", "text-anchor": "end" }, String(minutes)));
   }
-  chart.append(svg("line", { x1: box.left, x2: box.right, y1: y(total), y2: y(total), class: "total" }));
   chart.append(svg("text", { x: box.left, y: 148, class: "tick" }, "0 km"));
-  chart.append(svg("text", { x: box.right, y: 148, class: "tick", "text-anchor": "end" }, `${(meters / 1000).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 })} km`));
+  chart.append(svg("text", { x: box.right, y: 148, class: "tick", "text-anchor": "end" }, `${(meters / 1000).toLocaleString(LANG, { maximumFractionDigits: 1 })} km`));
+  if (carTrip) {
+    let run = 0;
+    const points = [`${x(0)},${y(0)}`];
+    for (const leg of carTrip.legs) {
+      run += leg.meters;
+      points.push(`${x(run).toFixed(1)},${y(leg.tb).toFixed(1)}`);
+    }
+    chart.append(svg("polyline", { points: points.join(" "), class: "leg car" }));
+    chart.append(svg("circle", { cx: x(run), cy: y(carTrip.minutes), r: 3, class: "dot car" }));
+  }
   let run = 0;
   let labelled = null;
   for (const leg of app.legs) {
@@ -474,7 +726,7 @@ function drawChart() {
     }
   }
   chart.append(svg("circle", { cx: x(0), cy: y(0), r: 3.2, class: "dot from" }));
-  chart.append(svg("circle", { cx: x(meters), cy: y(total), r: 3.2, class: "dot to" }));
+  chart.append(svg("circle", { cx: x(run), cy: y(app.itinerary.minutes), r: 3.2, class: "dot to" }));
 }
 
 function updateTripPanel() {
@@ -488,6 +740,13 @@ function updateTripPanel() {
   const riding = app.legs.filter((leg) => leg.kind === "ride").reduce((sum, leg) => sum + leg.tb - leg.ta, 0);
   const walking = Math.max(0, app.itinerary.minutes - waiting - riding);
   $("tripSplit").textContent = app.itinerary.chain.length ? t("wow_split", { ride: Math.round(riding), wait: Math.round(waiting), walk: Math.round(walking) }) : t("walk_all");
+  const carMinutes = app.car?.trip?.minutes;
+  $("tripCar").hidden = !Number.isFinite(carMinutes);
+  if (Number.isFinite(carMinutes)) {
+    const gap = Math.round(app.itinerary.minutes) - Math.round(carMinutes);
+    $("tripCarMinutes").textContent = formatMinutes(carMinutes);
+    $("tripCarGap").textContent = gap > 0 ? t("wow_car_faster", { minutes: gap }) : gap < 0 ? t("wow_car_slower", { minutes: -gap }) : t("wow_car_same");
+  }
   drawChart();
   $("tripSteps").replaceChildren(...app.itinerary.steps.map((step) => {
     const item = document.createElement("li");
@@ -496,6 +755,7 @@ function updateTripPanel() {
     text.className = "step-text";
     if (step.kind === "ride") {
       const badge = document.createElement("b");
+      badge.className = routeFamily(step.route);
       badge.textContent = app.data.routeInfo[step.route]?.name ?? "";
       badge.title = routeLabel(step.route);
       text.append(badge, ` ${step.text}`);
@@ -585,16 +845,22 @@ function placeLabels() {
     reserve(at, 70, 18);
   }
   if (app.to && app.itinerary) {
-    const ground = screenOf(app.to.point);
-    label("toGround", "pin to", ground, []);
-    reserve(ground, 24, 24);
+    const groundPoint = screenOf(app.to.point);
+    label("toGround", "pin to", groundPoint, []);
+    reserve(groundPoint, 24, 24);
     const at = screenOf(app.to.point, app.itinerary.minutes);
     label("toFlag", "flag", at, [formatMinutes(app.itinerary.minutes), app.to.label.length > 34 ? `${app.to.label.slice(0, 32)}…` : app.to.label]);
-    reserve([at[0] + 70, at[1] - 16], 170, 44);
+    reserve([at[0] + 70, at[1] - 30], 170, 50);
+    if (Number.isFinite(app.car?.trip?.minutes)) {
+      const carAt = screenOf(app.to.point, app.car.trip.minutes);
+      label("carFlag", "flag car", carAt, [formatMinutes(app.car.trip.minutes), t("wow_car")]);
+      reserve([carAt[0] - 45, carAt[1] - 20], 90, 40);
+    }
   }
   if (app.hover) {
     const at = screenOf(app.hover.point, app.hover.minutes);
-    label("hover", app.hover.minutes > app.budget ? "probe beyond" : "probe", at, [formatMinutes(app.hover.minutes)]);
+    const car = app.car ? gridValue(app.car.grid, app.hover.point) : NaN;
+    label("hover", app.hover.minutes > app.budget ? "probe beyond" : "probe", at, [formatMinutes(app.hover.minutes), car === car ? t("wow_car_short", { time: formatMinutes(car) }) : ""]);
   }
 
   // Isochrones : le nom de chaque courbe, posé dessus.
@@ -692,20 +958,27 @@ function parsePair(value) {
 }
 
 function syncUrl() {
+  if (!app.ready) return;
   const params = new URLSearchParams();
   if (app.from) params.set("from", formatPair(app.from.point));
   if (app.to) params.set("to", formatPair(app.to.point));
-  if (!app.includeBus) params.set("bus", "0");
+  if (!app.modes.bus) params.set("bus", "0");
+  if (!app.modes.rail) params.set("rail", "0");
+  if (app.modes.car) params.set("car", "1");
   if (app.budget !== DEFAULT_BUDGET) params.set("max", String(app.budget));
+  if (app.photo) params.set("fond", "photo");
+  if (app.themeChosen) params.set("theme", app.theme);
   const query = params.toString().replaceAll("%2C", ",");
   history.replaceState(null, "", query ? `?${query}` : location.pathname);
   for (const link of document.querySelectorAll("a[data-language], a[data-keep-state]")) link.search = location.search;
 }
 
-function restoreFromUrl() {
+async function restoreFromUrl() {
   const params = new URLSearchParams(location.search);
-  app.includeBus = params.get("bus") !== "0";
-  $("busToggle").checked = app.includeBus;
+  app.modes.bus = params.get("bus") !== "0";
+  app.modes.rail = params.get("rail") !== "0" || !app.modes.bus;
+  $("busToggle").checked = app.modes.bus;
+  $("railToggle").checked = app.modes.rail;
   const max = Number(params.get("max"));
   if (max >= 10 && max <= 120 && max % 5 === 0) app.budget = max;
   $("budgetRange").value = String(app.budget);
@@ -713,7 +986,11 @@ function restoreFromUrl() {
   if (!from || !setFrom(from)) setFrom(toWorld(CITY.defaultFrom.lat, CITY.defaultFrom.lon), CITY.defaultFrom.label);
   const to = parsePair(params.get("to"));
   if (to) setTo(to);
-  syncUrl();
+  if (params.get("car") === "1") {
+    $("carToggle").checked = true;
+    setMode("car", true);
+  }
+  if (params.get("fond") === "photo") await showPhoto(true);
 }
 
 // --- Gestes ---------------------------------------------------------------------------------
@@ -737,6 +1014,11 @@ canvas.addEventListener("pointerup", (event) => {
   if (!done) toast(t("point_outside_country"));
 });
 canvas.addEventListener("pointercancel", () => (press = null));
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+canvas.addEventListener("keydown", (event) => {
+  if (event.key === "+" || event.key === "=") zoomBy(1.5);
+  else if (event.key === "-") zoomBy(1 / 1.5);
+});
 
 function clearHover() {
   if (!app.hover) return;
@@ -749,7 +1031,7 @@ function clearHover() {
 canvas.addEventListener("pointermove", (event) => {
   if (event.pointerType !== "mouse" || event.buttons || !app.ready || !app.grid) return;
   const point = groundAt(event.clientX, event.clientY);
-  const minutes = point ? gridMinutes(point) : NaN;
+  const minutes = point ? gridValue(app.grid.times, point) : NaN;
   if (!(minutes === minutes)) return clearHover();
   app.hover = { point, minutes };
   const list = strokeList();
@@ -800,19 +1082,28 @@ $("budgetRange").addEventListener("input", (event) => {
   syncUrl();
   requestRender();
 });
-$("busToggle").addEventListener("change", (event) => {
-  app.includeBus = event.target.checked;
-  recompute();
-  grow(900);
-  syncUrl();
-});
+for (const mode of ["rail", "bus", "car"]) $(`${mode}Toggle`).addEventListener("change", (event) => setMode(mode, event.target.checked));
 $("viewToggle").addEventListener("click", () => tiltTo(!app.relief));
+$("tiltButton").addEventListener("click", () => {
+  if (app.relief) app.tilt = (app.tilt + 1) % TILTS.length;
+  tiltTo(true, 600);
+});
+$("zoomIn").addEventListener("click", () => zoomBy(1.6));
+$("zoomOut").addEventListener("click", () => zoomBy(1 / 1.6));
+$("recenter").addEventListener("click", recenter);
 $("removeTo").addEventListener("click", removeTo);
 $("swapFields").addEventListener("click", swapTrip);
 $("replay").addEventListener("click", () => {
   app.shown = 0;
   grow(2600);
 });
+$("themeToggle").addEventListener("click", () => {
+  app.theme = app.theme === "dark" ? "light" : "dark";
+  app.themeChosen = true;
+  applyTheme();
+  syncUrl();
+});
+for (const button of $("groundMode").querySelectorAll("button")) button.addEventListener("click", () => showPhoto(button.dataset.ground === "photo"));
 for (const button of $("poseMode").querySelectorAll("button")) {
   button.addEventListener("click", () => {
     app.pose = button.dataset.pose;
@@ -865,6 +1156,21 @@ const toField = search.placeField({ ...fieldOptions, input: $("toInput"), list: 
 
 // --- Démarrage ------------------------------------------------------------------------------
 
+// Le thème s'applique avant le chargement : la page ne clignote pas en clair la nuit.
+const urlTheme = new URLSearchParams(location.search).get("theme");
+if (urlTheme === "dark" || urlTheme === "light") {
+  app.theme = urlTheme;
+  app.themeChosen = true;
+}
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+  if (app.themeChosen) return;
+  app.theme = event.matches ? "dark" : "light";
+  applyTheme();
+});
+if (!CITY.orthoVersion) $("groundMode").hidden = true;
+if (!CITY.roadsVersion) $("carToggle").closest("label").hidden = true;
+
 async function init() {
   if (!document.createElement("canvas").getContext("webgl2")) return fail(t("webgl_missing"));
   try {
@@ -872,7 +1178,6 @@ async function init() {
   } catch {
     return fail(t("webgl_missing"));
   }
-  renderer.setClearColor(new THREE.Color(HEX.outside));
   canvas.addEventListener("webglcontextlost", (event) => {
     event.preventDefault();
     fail(t("context_lost"));
@@ -893,46 +1198,61 @@ async function init() {
   shared.time.value = timeTexture(gridCols, gridRows);
   shared.timeBounds.value.set(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
 
-  // Fonds peints une fois : le pays à environ 30 m par pixel, la ville à 5 m (10 m sur mobile).
-  const colors = { outside: new THREE.Color(HEX.outside), sun: new THREE.Color("#f3c969"), veil: new THREE.Color("#d3d5da"), ink: new THREE.Color(HEX.ink) };
+  // Fonds dessinés : le pays à environ 30 m par pixel, la ville à 5 m (10 m sur mobile). Repeints au changement de thème.
   const maxTexture = renderer.capabilities.maxTextureSize;
-  const countryTerrain = decodeTerrain(country);
-  const cityTerrain = decodeTerrain(city);
-  const countryMap = baseTexture(paintBase(app.data, countryTerrain, Math.min(maxTexture, MOBILE ? 2048 : 2880), LOOK.country), renderer);
-  const cityMap = baseTexture(paintBase(app.data, cityTerrain, Math.min(maxTexture, MOBILE ? 1024 : 2048), LOOK.city), renderer);
-  flat.add(groundMesh(countryTerrain.bounds, origin, countryMap, shared, colors, 0));
-  flat.add(groundMesh(cityTerrain.bounds, origin, cityMap, shared, colors, 1));
+  const theme = sceneTheme();
+  paintedFor = theme;
+  for (const [kind, raw, size] of [["country", country, MOBILE ? 2048 : 2880], ["city", city, MOBILE ? 1024 : 2048]]) {
+    const terrain = decodeTerrain(raw);
+    const texture = baseTexture(paintBase(app.data, terrain, Math.min(maxTexture, size), theme.look[kind]), renderer);
+    painted.push({ kind, terrain, size: Math.min(maxTexture, size), texture });
+    if (kind === "country") ground.uMask.value = texture;
+    flat.add(groundMesh(terrain.bounds, origin, groundMaterial(texture, origin, shared, ground, false), kind === "country" ? 0 : 1));
+  }
   buildGroundLines();
   preparePlaces();
 
+  // Gestes de carte : glisser déplace, la molette ou le pincement zoome sous le pointeur, le clic droit ou deux
+  // doigts tournent et inclinent, dans des bornes. Une inertie légère prolonge le geste.
   controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = false;
+  controls.enableDamping = !CALM;
+  controls.dampingFactor = 0.16;
   controls.screenSpacePanning = false;
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
   controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
   controls.zoomToCursor = true;
-  controls.minZoom = 0.9;
-  controls.maxZoom = 22;
-  controls.maxPolarAngle = THREE.MathUtils.degToRad(74);
-  controls.addEventListener("change", requestRender);
+  controls.zoomSpeed = 1.3;
+  controls.rotateSpeed = 0.6;
+  controls.minZoom = 0.85;
+  controls.maxZoom = 24;
+  controls.maxPolarAngle = THREE.MathUtils.degToRad(70);
+  controls.minAzimuthAngle = -1.35;
+  controls.maxAzimuthAngle = 1.35;
+  controls.keyPanSpeed = 24;
+  controls.listenToKeyEvents(canvas);
+  controls.addEventListener("change", () => {
+    tilesDirty = true;
+    requestRender();
+  });
   controls.addEventListener("start", () => {
     animations.delete("tilt");
     animations.delete("reveal");
+    animations.delete("zoom");
   });
 
   new ResizeObserver(resize).observe(canvas);
   resize();
   app.ready = true;
-  restoreFromUrl();
+  applyTheme();
+  await restoreFromUrl();
+  syncUrl();
 
-  // Cadrage de départ : le départ un peu sous le centre, de quoi voir tout ce que le budget atteint.
-  const aspect = canvas.clientWidth / canvas.clientHeight;
-  camera.zoom = VIEW_HEIGHT / Math.max(52000, 44000 / aspect);
+  camera.zoom = startZoom();
   camera.updateProjectionMatrix();
-  const [x, , z] = scenePoint(app.from.point);
-  controls.target.set(x, 0, z - viewHeight() * (aspect < 1 ? 0.2 : 0.12));
+  const [x, z] = startTarget(camera.zoom);
+  controls.target.set(x, 0, z);
   // L'entrée : la carte vue de dessus bascule, et le graphique pousse depuis le départ.
-  setCameraAngles(0.0005, -0.34);
+  setCameraAngles(0.0005, START_AZIMUTH);
   app.shown = 0;
   tiltTo(true, 2400);
   grow(2800);

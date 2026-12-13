@@ -1,0 +1,34 @@
+{
+  "builtAt": "2026-12-13T13:10:34+00:00",
+  "dataset": "https://data.public.lu/fr/datasets/bd-l-ortho-webservices-wms-et-wmts/",
+  "licence": "CC0, Administration du cadastre et de la topographie (ACT)",
+  "service": "https://wmts1.geoportail.lu/opendata/wmts/1.0.0/WMTSCapabilities.xml",
+  "layer": "ortho_2023",
+  "tiles": "https://wmts1.geoportail.lu/opendata/wmts/ortho_2023/GLOBAL_WEBMERCATOR_4_V3/{z}/{x}/{y}.jpeg",
+  "how": "tiles copied as served (JPEG, 256 px, Web Mercator), no reprojection nor recompression",
+  "files": "site/data/ortho/luxembourg/<z>/<x>/<y>.jpg",
+  "levels": {
+    "11": {
+      "tiles": 31,
+      "bytes": 445981,
+      "metersPerPixel": 49.1
+    },
+    "12": {
+      "tiles": 91,
+      "bytes": 1567811,
+      "metersPerPixel": 24.6
+    },
+    "14": {
+      "tiles": 56,
+      "bytes": 1405162,
+      "metersPerPixel": 6.2
+    },
+    "15": {
+      "tiles": 56,
+      "bytes": 1557453,
+      "metersPerPixel": 3.1
+    }
+  },
+  "bytes": 4976407,
+  "sha256": "9263a9233f711ff00ec1b32efce9582d364b697b223f1143c4814663c4d2740e"
+}

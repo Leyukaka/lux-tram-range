@@ -47,7 +47,7 @@ const STROKE_VERTEX = /* glsl */ `
 `;
 
 const STROKE_FRAGMENT = /* glsl */ `
-  uniform vec3 uColors[8];
+  uniform vec3 uColors[12];
   uniform float uBudget;
   uniform float uOpacity;
   uniform float uPixelRatio;
@@ -69,7 +69,7 @@ const STROKE_FRAGMENT = /* glsl */ `
     if (alpha < 0.01) discard;
     int index = int(vStyle.y + 0.5);
     vec3 color = uColors[0];
-    for (int i = 1; i < 8; i += 1) if (i == index) color = uColors[i];
+    for (int i = 1; i < 12; i += 1) if (i == index) color = uColors[i];
     gl_FragColor = vec4(color, alpha);
     #include <colorspace_fragment>
   }
@@ -192,10 +192,10 @@ function shadedRelief(terrain, look) {
  * (masque de terre pour le sol). `clip` : terrain plus grossier qui dessine la silhouette (le relief fin de la ville
  * est entièrement à l'intérieur du pays).
  */
-export function paintBase(data, terrain, size, look) {
+export function paintBase(data, terrain, size, look, reuse = null) {
   const [left, bottom, right, top] = terrain.bounds;
   const aspect = (right - left) / (top - bottom);
-  const canvas = document.createElement("canvas");
+  const canvas = reuse ?? document.createElement("canvas");
   canvas.width = Math.round(aspect >= 1 ? size : size * aspect);
   canvas.height = Math.round(aspect >= 1 ? size / aspect : size);
   const ctx = canvas.getContext("2d");
@@ -249,22 +249,26 @@ export function baseTexture(canvas, renderer) {
 
 // --- Sol ----------------------------------------------------------------------------------
 
-/** Texture des temps (R : grille brute comblée, G : grille lissée des isochrones), en demi-flottants, ligne 0 au sud. */
+/** Texture des temps, en demi-flottants, ligne 0 au sud. R : grille brute comblée, G : grille lissée des isochrones,
+ * B : temps en voiture (comblé), A : inutilisé. */
 export function timeTexture(cols, rows) {
-  const texture = new THREE.DataTexture(new Uint16Array(cols * rows * 2), cols, rows, THREE.RGFormat, THREE.HalfFloatType);
+  const texture = new THREE.DataTexture(new Uint16Array(cols * rows * 4), cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
 }
 
-export function fillTimeTexture(texture, raw, smooth) {
+export function fillTimeTexture(texture, raw, smooth, car = null) {
   const out = texture.image.data;
+  const far = THREE.DataUtils.toHalfFloat(400);
   for (let i = 0; i < raw.length; i += 1) {
     const a = raw[i];
     const b = smooth[i];
-    out[i * 2] = THREE.DataUtils.toHalfFloat(a === a ? a : 400);
-    out[i * 2 + 1] = THREE.DataUtils.toHalfFloat(b === b ? b : 400);
+    out[i * 4] = a === a ? THREE.DataUtils.toHalfFloat(a) : far;
+    out[i * 4 + 1] = b === b ? THREE.DataUtils.toHalfFloat(b) : far;
+    const c = car ? car[i] : NaN;
+    out[i * 4 + 2] = c === c ? THREE.DataUtils.toHalfFloat(c) : far;
   }
   texture.needsUpdate = true;
 }
@@ -274,49 +278,72 @@ const GROUND_VERTEX = /* glsl */ `
   uniform vec2 uOrigin;
   varying vec2 vUv;
   varying vec2 vTimeUv;
+  varying vec2 vWorld;
   void main() {
     vUv = uv;
     vec4 world = modelMatrix * vec4(position, 1.0);
-    vTimeUv = (vec2(world.x + uOrigin.x, uOrigin.y - world.z) - uTimeBounds.xy) / uTimeBounds.zw;
+    vWorld = vec2(world.x + uOrigin.x, uOrigin.y - world.z);
+    vTimeUv = (vWorld - uTimeBounds.xy) / uTimeBounds.zw;
     gl_Position = projectionMatrix * viewMatrix * world;
   }
 `;
 
 const GROUND_FRAGMENT = /* glsl */ `
   uniform sampler2D uBase;
+  uniform sampler2D uMask; // fond peint du pays : son canal alpha est le masque de terre
   uniform sampler2D uTime;
   uniform float uBudget;
   uniform float uPixelRatio;
+  uniform float uPhoto; // 1 : la texture est une photo aérienne
+  uniform float uCarOn;
+  uniform float uDash; // mètres : période des tirets de la courbe voiture
   uniform vec3 uOutside;
-  uniform vec3 uSun;
+  uniform vec3 uBands[8]; // teinte de chaque quart d'heure, en rapport au papier
   uniform vec3 uVeil;
-  uniform vec3 uInk;
+  uniform vec3 uLine;
+  uniform vec3 uCar;
+  uniform vec4 uPhotoTone; // saturation à portée, gain à portée, saturation hors de portée, gain hors de portée
   varying vec2 vUv;
   varying vec2 vTimeUv;
+  varying vec2 vWorld;
   void main() {
-    vec4 base = texture2D(uBase, vUv);
-    float land = smoothstep(0.35, 0.65, base.a);
-    vec2 minutes = texture2D(uTime, vTimeUv).rg;
+    vec3 base = texture2D(uBase, vUv).rgb;
+    float land = smoothstep(0.35, 0.65, texture2D(uMask, vTimeUv).a);
+    vec4 minutes = texture2D(uTime, vTimeUv);
     float raw = minutes.r;
     float smoothed = minutes.g;
+    float grey = dot(base, vec3(0.2126, 0.7152, 0.0722));
 
-    // À portée : le papier, réchauffé par paliers de 15 minutes. Hors de portée : un voile gris froid.
+    // À portée : le fond teinté par quart d'heure (ou la photo en couleurs). Hors de portée : un voile.
     float edge = max(fwidth(smoothed), 1e-4);
     float inside = 1.0 - smoothstep(uBudget - edge, uBudget + edge, smoothed);
-    float band = floor(min(raw, uBudget) / 15.0);
-    float warmth = max(0.0, 0.5 - band * 0.11);
-    vec3 lit = base.rgb * mix(vec3(1.0), uSun, warmth);
-    float grey = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
-    vec3 far = mix(vec3(grey), base.rgb, 0.35) * uVeil;
+    float band = floor(min(raw, uBudget - 0.01) / 15.0);
+    vec3 tint = uBands[0];
+    for (int i = 1; i < 8; i += 1) if (float(i) <= band) tint = uBands[i];
+    vec3 lit = base * tint;
+    vec3 far = mix(vec3(grey), base, 0.35) * uVeil;
+    if (uPhoto > 0.5) {
+      lit = mix(vec3(grey), base, uPhotoTone.x) * uPhotoTone.y;
+      far = mix(vec3(grey), base, uPhotoTone.z) * uPhotoTone.w;
+    }
     vec3 color = mix(far, lit, inside);
 
     // Courbes de niveau du temps, tous les quarts d'heure ; la courbe du budget est la plus forte.
     float px = uPixelRatio;
     float d = abs(fract(smoothed / 15.0 - 0.5) - 0.5) * 15.0 / edge;
     float line = (1.0 - smoothstep(0.15 * px, 0.75 * px, d)) * step(7.5, smoothed) * inside;
-    color = mix(color, uInk, line * 0.38);
+    color = mix(color, uLine, line * 0.4);
     float limit = 1.0 - smoothstep(0.45 * px, 1.05 * px, abs(smoothed - uBudget) / edge);
-    color = mix(color, uInk, limit * 0.9 * step(smoothed, 300.0));
+    color = mix(color, uLine, limit * 0.9 * step(smoothed, 300.0));
+
+    // Jusqu'où va la voiture dans le même budget : une courbe en tirets.
+    if (uCarOn > 0.5) {
+      float car = minutes.b;
+      float carEdge = max(fwidth(car), 1e-4);
+      float carLine = 1.0 - smoothstep(0.7 * px, 1.4 * px, abs(car - uBudget) / carEdge);
+      float dash = step(0.42, fract((vWorld.x + vWorld.y) / uDash));
+      color = mix(color, uCar, carLine * dash * step(car, 300.0));
+    }
 
     color = mix(uOutside, color, land);
     gl_FragColor = vec4(color, 1.0);
@@ -324,8 +351,43 @@ const GROUND_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Rectangle de sol d'une emprise, à l'altitude y (les emprises fines se posent au-dessus des grossières). */
-export function groundMesh(bounds, origin, texture, shared, colors, order) {
+/** Uniformes du sol communs à tous les fonds : le thème les change en une fois. */
+export function groundUniforms() {
+  return {
+    uOutside: { value: new THREE.Color() },
+    uBands: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
+    uVeil: { value: new THREE.Color() },
+    uLine: { value: new THREE.Color() },
+    uCar: { value: new THREE.Color() },
+    uCarOn: { value: 0 },
+    uDash: { value: 600 },
+    uPhotoTone: { value: new THREE.Vector4(1, 1, 0.1, 0.5) },
+    uMask: { value: null },
+  };
+}
+
+export function groundMaterial(texture, origin, shared, ground, photo) {
+  return new THREE.ShaderMaterial({
+    vertexShader: GROUND_VERTEX,
+    fragmentShader: GROUND_FRAGMENT,
+    uniforms: {
+      ...ground,
+      uBase: { value: texture },
+      uTime: shared.time,
+      uTimeBounds: shared.timeBounds,
+      uOrigin: { value: new THREE.Vector2(origin[0], origin[1]) },
+      uBudget: shared.budget,
+      uPixelRatio: shared.pixelRatio,
+      uPhoto: { value: photo ? 1 : 0 },
+    },
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** Rectangle de sol d'une emprise du monde (les emprises fines se dessinent après les grossières). */
+export function groundMesh(bounds, origin, material, order) {
   const [left, bottom, right, top] = bounds;
   const geometry = new THREE.BufferGeometry();
   const x0 = left - origin[0];
@@ -335,24 +397,6 @@ export function groundMesh(bounds, origin, texture, shared, colors, order) {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute([x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1], 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  const material = new THREE.ShaderMaterial({
-    vertexShader: GROUND_VERTEX,
-    fragmentShader: GROUND_FRAGMENT,
-    uniforms: {
-      uBase: { value: texture },
-      uTime: shared.time,
-      uTimeBounds: shared.timeBounds,
-      uOrigin: { value: new THREE.Vector2(origin[0], origin[1]) },
-      uBudget: shared.budget,
-      uPixelRatio: shared.pixelRatio,
-      uOutside: { value: colors.outside },
-      uSun: { value: colors.sun },
-      uVeil: { value: colors.veil },
-      uInk: { value: colors.ink },
-    },
-    depthTest: false,
-    depthWrite: false,
-  });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = order;

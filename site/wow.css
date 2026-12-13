@@ -38,8 +38,62 @@
   --accent: #d4412a;
   --ochre: #b87a1d;
   --water: #5f93ab;
+  --train: #1c2d55;
+  --tram: #8d3a7c;
+  --bus: #23786b;
+  --car: #2a5fc4;
+  --walk: #5a5f6c;
+  --veil: #c4c6cb;
   --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --sans: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Mode sombre : une planche de nuit, pas un inversé. Encre crème, rouge plus chaud, teintes de mode éclaircies. */
+html[data-theme="dark"],
+.figure.night .labels,
+.figure.night .figure-hint {
+  --paper: #15181d;
+  --paper-deep: #0f1115;
+  --ink: #ece7db;
+  --ink-soft: #a29e94;
+  --rule: rgba(236, 231, 219, 0.2);
+  --accent: #ff6f52;
+  --ochre: #f0b243;
+  --water: #4d93ad;
+  --train: #f3eee2;
+  --tram: #e58fcf;
+  --bus: #5fd0b9;
+  --car: #78aaff;
+  --walk: #a9aeb8;
+  --veil: #3a3e47;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    --paper: #15181d;
+    --paper-deep: #0f1115;
+    --ink: #ece7db;
+    --ink-soft: #a29e94;
+    --rule: rgba(236, 231, 219, 0.2);
+    --accent: #ff6f52;
+    --ochre: #f0b243;
+    --water: #4d93ad;
+    --train: #f3eee2;
+    --tram: #e58fcf;
+    --bus: #5fd0b9;
+    --car: #78aaff;
+    --walk: #a9aeb8;
+    --veil: #3a3e47;
+  }
+}
+
+html {
+  background: var(--paper);
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -106,6 +160,7 @@ a {
 }
 
 .kicker span {
+  margin-left: auto;
   color: var(--accent);
 }
 
@@ -564,18 +619,23 @@ svg .leg.wait {
 
 /* Légende */
 
-.key-figure .rail {
-  stroke: var(--ink);
+.key-figure .train {
+  stroke: var(--train);
   stroke-width: 2.6;
 }
 
+.key-figure .tram {
+  stroke: var(--tram);
+  stroke-width: 2.2;
+}
+
 .key-figure .bus {
-  stroke: var(--ink);
-  stroke-width: 1.1;
+  stroke: var(--bus);
+  stroke-width: 1.4;
 }
 
 .key-figure .walk {
-  stroke: var(--ink);
+  stroke: var(--walk);
   stroke-width: 1.1;
   stroke-dasharray: 3 3;
 }
@@ -588,6 +648,161 @@ svg .leg.wait {
 
 .key-figure .name.wait {
   fill: var(--ochre);
+}
+
+.key-figure .name.train { fill: var(--train); stroke: none; }
+.key-figure .name.tram { fill: var(--tram); stroke: none; }
+.key-figure .name.bus { fill: var(--bus); stroke: none; }
+.key-figure .name.walk { fill: var(--walk); stroke: none; }
+
+.band-key {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 6px 0 10px;
+}
+
+.band-key span {
+  padding-top: 3px;
+  border-top: 12px solid transparent;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.swatch.car-curve {
+  height: 0;
+  border: 0;
+  border-top: 2px dashed var(--car);
+}
+
+/* Modes */
+
+.mode-list {
+  display: grid;
+  gap: 7px;
+}
+
+.mode-list .check {
+  margin-top: 0;
+}
+
+.mode-line {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 3px solid var(--train);
+  margin-right: -2px;
+}
+
+.mode-line.tram { border-color: var(--tram); }
+.mode-line.bus { border-color: var(--bus); border-top-width: 2px; }
+.mode-line.car { border-color: var(--car); }
+
+.note {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font: italic 500 13.5px/1.35 var(--serif);
+}
+
+.note:empty {
+  display: none;
+}
+
+.car-reach {
+  margin-top: 8px;
+  color: var(--car);
+}
+
+.trip-car {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: -2px 0 10px;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.trip-car .mode-line {
+  align-self: center;
+}
+
+.trip-car strong {
+  color: var(--car);
+  font: 500 22px/1 var(--serif);
+}
+
+.chart .leg.car {
+  stroke: var(--car);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.chart .dot.car {
+  fill: var(--car);
+}
+
+.steps b.train { background: var(--train); }
+.steps b.tram { background: var(--tram); }
+.steps b.bus { background: var(--bus); }
+
+.theme-toggle {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: none;
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+
+.nav-tools {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: grid;
+  gap: 6px;
+}
+
+.nav-tools .tool {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.nav-tools svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.nav-tools .tool[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.label.flag.car {
+  translate: -100% 0;
+  margin: -44px 0 0 2px;
+  border-left: 0;
+  border-right: 3px solid var(--car);
+  align-items: flex-end;
+}
+
+.label.flag.car b {
+  color: var(--car);
+  font-size: 19px;
+}
+
+.label.probe i {
+  font-weight: 500;
+  opacity: 0.8;
 }
 
 .key-list {
@@ -612,12 +827,8 @@ svg .leg.wait {
   border: 1px solid var(--rule);
 }
 
-.swatch.lit {
-  background: linear-gradient(90deg, #f3dba2 0 25%, #f5e2b6 25% 50%, #f6e9cb 50% 75%, #f6efde 75%);
-}
-
 .swatch.veil {
-  background: #b9bcc2;
+  background: var(--veil);
 }
 
 .swatch.curve {
@@ -629,7 +840,7 @@ svg .leg.wait {
 .swatch.shadow {
   height: 0;
   border: 0;
-  border-top: 2px solid rgba(27, 31, 42, 0.3);
+  border-top: 2px solid var(--rule);
 }
 
 .colophon {
@@ -664,7 +875,7 @@ svg .leg.wait {
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: crosshair;
+  cursor: grab;
   outline-offset: -3px;
 }
 
@@ -755,7 +966,7 @@ svg .leg.wait {
   position: absolute;
   left: 16px;
   bottom: 12px;
-  max-width: min(520px, 70%);
+  max-width: min(560px, calc(100% - 90px));
   margin: 0;
   color: var(--ink);
   font: italic 500 14px/1.35 var(--serif);
@@ -783,6 +994,7 @@ svg .leg.wait {
 /* Étiquettes posées sur la scène */
 
 .labels {
+  color: var(--ink);
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -1061,10 +1273,15 @@ svg .leg.wait {
     font-size: 20px;
   }
 
+  .nav-tools {
+    right: 8px;
+    bottom: 8px;
+  }
+
   .figure-hint {
     left: 10px;
     bottom: 8px;
-    max-width: 92%;
+    max-width: calc(100% - 64px);
     font-size: 12.5px;
   }
 }

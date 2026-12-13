@@ -1,6 +1,6 @@
     <div class="sheet">
       <header class="masthead">
-        <p class="kicker"><a href="${path_home}" data-keep-state>${site_title}</a><span>${wow_kicker}</span></p>
+        <p class="kicker"><a href="${path_home}" data-keep-state>${site_title}</a><span>${wow_kicker}</span><button id="themeToggle" type="button" class="link theme-toggle" aria-label="${wow_theme_label}">${wow_theme_dark}</button></p>
         <h1>${wow_title}</h1>
         <p class="standfirst">${wow_standfirst} <span class="more">${wow_standfirst_more}</span></p>
       </header>
@@ -20,8 +20,19 @@
             <button type="button" data-pose="to" aria-pressed="true">${arrival}</button>
             <button type="button" data-pose="from" aria-pressed="false">${departure}</button>
           </div>
-          <button id="viewToggle" type="button" class="tool" aria-pressed="true">${wow_view_plan}</button>
+          <div id="groundMode" class="segmented" role="group" aria-label="${wow_ground}">
+            <span>${wow_ground}</span>
+            <button type="button" data-ground="drawn" aria-pressed="true">${wow_ground_drawn}</button>
+            <button type="button" data-ground="photo" aria-pressed="false">${wow_ground_photo}</button>
+          </div>
           <button id="replay" type="button" class="tool">${wow_replay}</button>
+        </div>
+        <div class="nav-tools" role="group" aria-label="${wow_nav_label}">
+          <button id="zoomIn" type="button" class="tool" aria-label="${zoom_in}" title="${zoom_in}">+</button>
+          <button id="zoomOut" type="button" class="tool" aria-label="${zoom_out}" title="${zoom_out}">&minus;</button>
+          <button id="recenter" type="button" class="tool" aria-label="${wow_recenter}" title="${wow_recenter}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.2" /><path d="M8 0v3.2M8 12.8V16M0 8h3.2M12.8 8H16" /></svg></button>
+          <button id="viewToggle" type="button" class="tool" aria-pressed="false" aria-label="${wow_view_plan}" title="${wow_view_plan}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" /></svg></button>
+          <button id="tiltButton" type="button" class="tool" aria-label="${wow_tilt}" title="${wow_tilt}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5h13l-3.4-6H4.9z" /><path d="M8 6.5V1.5" /></svg></button>
         </div>
         <p class="figure-hint">${wow_hint}</p>
         <div id="toast" class="toast" role="status" hidden></div>
@@ -51,7 +62,17 @@
           </div>
           <input id="budgetRange" type="range" min="10" max="120" step="5" value="45" aria-labelledby="budgetTitle" />
           <div class="range-scale" aria-hidden="true"><span>10</span><span>30</span><span>60</span><span>90</span><span>120</span></div>
-          <label class="check"><input id="busToggle" type="checkbox" checked /> ${wow_with_bus}</label>
+          <p class="reach car-reach" id="carReach" hidden></p>
+        </section>
+
+        <section class="modes" aria-labelledby="modesTitle">
+          <h2 id="modesTitle" class="eyebrow">${wow_modes}</h2>
+          <div class="mode-list">
+            <label class="check"><input id="railToggle" type="checkbox" checked /><span class="mode-line train" aria-hidden="true"></span><span class="mode-line tram" aria-hidden="true"></span>${wow_mode_rail}</label>
+            <label class="check"><input id="busToggle" type="checkbox" checked /><span class="mode-line bus" aria-hidden="true"></span>${mode_bus}</label>
+            <label class="check"><input id="carToggle" type="checkbox" /><span class="mode-line car" aria-hidden="true"></span>${wow_mode_car}</label>
+          </div>
+          <p id="carNote" class="note"></p>
         </section>
 
         <section id="trip" class="trip" aria-live="polite" hidden>
@@ -61,6 +82,7 @@
           </div>
           <p id="tripTo" class="trip-to"></p>
           <p class="trip-time"><strong id="tripMinutes"></strong><span id="tripSplit"></span></p>
+          <p id="tripCar" class="trip-car" hidden><span class="mode-line car" aria-hidden="true"></span>${wow_car} <strong id="tripCarMinutes"></strong> <span id="tripCarGap"></span></p>
           <svg id="tripChart" class="chart" viewBox="0 0 320 152" role="img" aria-label="${wow_chart_label}"></svg>
           <p class="caption">${wow_chart_caption}</p>
           <ol id="tripSteps" class="steps"></ol>
@@ -74,21 +96,25 @@
             <line class="axis" x1="24" y1="128" x2="24" y2="10" />
             <text class="tick" x="306" y="143" text-anchor="end">${wow_key_distance}</text>
             <text class="tick" x="30" y="16">${wow_key_time}</text>
-            <line class="leg ride rail" x1="24" y1="128" x2="300" y2="98" />
-            <text class="name" x="300" y="90" text-anchor="end">${mode_train}</text>
-            <line class="leg ride bus" x1="24" y1="128" x2="128" y2="88" />
-            <line class="leg wait" x1="128" y1="88" x2="128" y2="54" />
-            <line class="leg ride bus" x1="128" y1="54" x2="222" y2="18" />
-            <text class="name" x="228" y="24">${mode_bus}</text>
-            <text class="name wait" x="134" y="74">${wow_key_wait}</text>
-            <line class="leg walk" x1="24" y1="128" x2="58" y2="44" />
-            <text class="name" x="64" y="44">${walk}</text>
+            <line class="leg train" x1="24" y1="128" x2="300" y2="100" />
+            <text class="name train" x="300" y="93" text-anchor="end">${mode_train}</text>
+            <line class="leg tram" x1="24" y1="128" x2="250" y2="62" />
+            <text class="name tram" x="254" y="64">${mode_tram}</text>
+            <line class="leg bus" x1="24" y1="128" x2="118" y2="92" />
+            <line class="leg wait" x1="118" y1="92" x2="118" y2="58" />
+            <line class="leg bus" x1="118" y1="58" x2="200" y2="27" />
+            <text class="name bus" x="205" y="30">${mode_bus}</text>
+            <text class="name wait" x="124" y="78">${wow_key_wait}</text>
+            <line class="leg walk" x1="24" y1="128" x2="56" y2="44" />
+            <text class="name walk" x="62" y="44">${walk}</text>
           </svg>
+          <p class="caption">${wow_key_bands}</p>
+          <div id="bandKey" class="band-key" aria-hidden="true"></div>
           <ul class="key-list">
-            <li><span class="swatch lit" aria-hidden="true"></span>${wow_key_lit}</li>
             <li><span class="swatch veil" aria-hidden="true"></span>${wow_key_veil}</li>
             <li><span class="swatch curve" aria-hidden="true"></span>${wow_key_curve}</li>
             <li><span class="swatch shadow" aria-hidden="true"></span>${wow_key_shadow}</li>
+            <li id="carKey" hidden><span class="swatch car-curve" aria-hidden="true"></span>${wow_key_car}</li>
           </ul>
         </section>
 
@@ -96,6 +122,8 @@
           <p>${wow_method}</p>
           <p><a href="${path_2d}" data-keep-state>${view_2d}</a> · <a href="${path_legal}">${legal_title}</a> · <span class="languages">${language_links}</span></p>
           <p>${credits}</p>
+          <p>${wow_sources}</p>
+          <p id="photoCredit" hidden>${wow_photo_credit}</p>
         </footer>
       </div>
     </div>

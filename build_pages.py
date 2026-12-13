@@ -118,8 +118,12 @@ def render_wow(city, lang):
     data = SITE / 'data'
     config = {key: city[key] for key in ('slug', 'name', 'defaultFrom') if key in city}
     config.update(dataVersion=short_hash(data / f'{city["slug"]}.json'), terrainVersions={name: short_hash(data / 'terrain' / f'{city["slug"]}-{name}.json') for name in ('country', 'city')})
+    # Optional layers: the road graph of the car mode (build_roads.py) and the aerial photo tiles (build_ortho.py).
+    for key, name in (('roadsVersion', f'{city["slug"]}-roads.json'), ('orthoVersion', f'ortho/{city["slug"]}.json')):
+        if (data / name).exists():
+            config[key] = short_hash(data / name)
     as_json = lambda value: json.dumps(value, ensure_ascii=False).replace('</', '<\\/')
-    head = f'<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(texts["wow_page_title"])}</title><meta name="description" content="{esc(texts["wow_standfirst"])}"><meta name="robots" content="noindex"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/wow.css?v={short_hash(SITE / "wow.css")}">'
+    head = f'<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(texts["wow_page_title"])}</title><meta name="description" content="{esc(texts["wow_standfirst"])}"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/wow.css?v={short_hash(SITE / "wow.css")}">'
     scripts = f'<script id="i18n" type="application/json">{as_json({"fallback": fallback, "messages": texts})}</script><script id="city-config" type="application/json">{as_json(config)}</script><script type="module" src="/wow.js?v={short_hash(SITE / "wow.js")}"></script><script src="/lang.js?v={short_hash(SITE / "lang.js")}"></script>'
     return f'<!doctype html><html lang="{lang}"><head>{head}</head><body class="wow">{body}{scripts}</body></html>'
 
